@@ -343,6 +343,7 @@ private fun Keys(act: TermuxActivity) {
                 v.setButtonTextAllCaps(act.properties.shouldExtraKeysTextBeAllCaps())
                 v.reload(info, rowHeightPx)
                 DeckBridge.deckKeys = v
+                act.applyExtraKeysColors(v)
             }
         },
         modifier = Modifier.fillMaxWidth().height(rowHeight * rows),
