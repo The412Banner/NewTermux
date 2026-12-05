@@ -28,6 +28,9 @@ object LookSettings {
     const val KEY_CHAT_TEXT_SCALE = "chat_text_scale"
     const val KEY_CARDS_TEXT_SCALE = "cards_text_scale"
     const val KEY_CHAT_NOTIFY = "chat_notify"
+    const val KEY_CHAT_MODEL = "chat_model"
+    const val KEY_CHAT_EFFORT = "chat_effort"
+    const val KEY_CHAT_BUTTON = "chat_button"
 
     const val FONT_DEFAULT = "default"
     const val FONT_SYSTEM = "system"
@@ -68,6 +71,9 @@ object LookSettings {
     @JvmStatic fun chatMode(ctx: Context): String = prefs(ctx).getString(KEY_CHAT_MODE, "bypassPermissions") ?: "bypassPermissions"
     @JvmStatic fun textScale(ctx: Context, key: String): Float = prefs(ctx).getFloat(key, 1f)
     @JvmStatic fun chatNotify(ctx: Context): Boolean = prefs(ctx).getBoolean(KEY_CHAT_NOTIFY, true)
+    @JvmStatic fun chatModel(ctx: Context): String = prefs(ctx).getString(KEY_CHAT_MODEL, "") ?: ""
+    @JvmStatic fun chatEffort(ctx: Context): String = prefs(ctx).getString(KEY_CHAT_EFFORT, "") ?: ""
+    @JvmStatic fun chatButton(ctx: Context): Boolean = prefs(ctx).getBoolean(KEY_CHAT_BUTTON, true)
     @JvmStatic fun chatDirSetting(ctx: Context): String = prefs(ctx).getString(KEY_CHAT_DIR, "") ?: ""
 
     @JvmStatic fun setString(ctx: Context, key: String, value: String) = prefs(ctx).edit().putString(key, value).apply()
@@ -128,8 +134,15 @@ object LookSettings {
     private fun entryExists(f: File): Boolean =
         f.exists() || runCatching { android.system.Os.lstat(f.path); true }.getOrDefault(false)
 
+    /** True when a Claude command is set or Claude Code is found in Termux or a proot-distro container. */
     @JvmStatic
-    fun detectClaudeCommand(): String {
+    fun claudeInstalled(ctx: Context): Boolean =
+        claudeCommandSetting(ctx).isNotBlank() || findClaudeCommand() != null
+
+    @JvmStatic
+    fun detectClaudeCommand(): String = findClaudeCommand() ?: "claude"
+
+    private fun findClaudeCommand(): String? {
         if (entryExists(File("$prefix/bin/claude"))) return "claude"
         val base = File("$prefix/var/lib/proot-distro")
         val candidates = listOf("/root/.local/bin/claude", "/usr/local/bin/claude", "/usr/bin/claude")
@@ -144,7 +157,7 @@ object LookSettings {
                 }
             }
         }
-        return "claude"
+        return null
     }
 
     @JvmStatic

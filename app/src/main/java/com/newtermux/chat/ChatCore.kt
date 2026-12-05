@@ -99,6 +99,8 @@ class ToolItem(override val key: String, name: String) : ChatItem() {
     var steps by mutableIntStateOf(0)
     /** Base64 images in the tool result (e.g. a screenshot Claude read), shown as previews. */
     var images by mutableStateOf<List<String>>(emptyList())
+    /** Permission question for exactly this call, shown inside the card. */
+    var ask by mutableStateOf<AskItem?>(null)
 }
 
 class AskItem(
@@ -118,6 +120,16 @@ class QuestionItem(override val key: String, val input: JSONObject, val gen: Int
 }
 
 class NoteItem(override val key: String, val text: String, val isError: Boolean) : ChatItem()
+
+/** A message from another Claude session that Claude Code held back until the user decides. */
+class HeldItem(override val key: String, val holdId: String) : ChatItem() {
+    var from by mutableStateOf("another session")
+    var text by mutableStateOf("")
+    var canDeliver by mutableStateOf(false)
+    /** held, deciding, waiting, delivered or dropped. */
+    var state by mutableStateOf("held")
+    var notified = false
+}
 
 /** A model Claude Code offers (from its initialize reply). */
 class ModelInfo(val value: String, val display: String, val description: String, val resolved: String, val efforts: List<String>)
@@ -212,8 +224,16 @@ class ChatSession(val id: String, val dir: File, private val app: Context) {
     fun send(text: String, images: List<ChatImage> = emptyList()) {
         val t = text.trim()
         if (t.isEmpty() && images.isEmpty()) return
+        val first = items.none { it is UserItem }
         val item = UserItem("u${System.nanoTime()}", t, images.size, images.map { it.thumb })
         items.add(item)
+        if (first && isDefaultName(name)) {
+            titleFrom(t)?.let {
+                name = it
+                saveMeta()
+                ChatManager.onChatsChanged?.invoke()
+            }
+        }
         if (!ChatNet.isOnline()) {
             item.queued = true
             queue.add(Queued(item, images))
@@ -221,6 +241,24 @@ class ChatSession(val id: String, val dir: File, private val app: Context) {
             return
         }
         deliver(item, images)
+    }
+
+    private fun isDefaultName(n: String) = n == "Claude" || Regex("Claude \\d+").matches(n)
+
+    /** Short chat name from the first message: first line, plain words, up to ~32 characters. */
+    private fun titleFrom(text: String): String? {
+        if (text.startsWith("/")) return null
+        val line = text.lineSequence().map { it.trim() }.firstOrNull { it.isNotEmpty() } ?: return null
+        val plain = line.replace(Regex("[`*_#>\\[\\]()]"), "").replace(Regex("\\s+"), " ").trim()
+        if (plain.isEmpty()) return null
+        var out = ""
+        for (w in plain.split(' ')) {
+            val next = if (out.isEmpty()) w else "$out $w"
+            if (next.length > 32) break
+            out = next
+        }
+        if (out.isEmpty()) out = plain.take(32)
+        return out.replaceFirstChar { it.uppercase() }
     }
 
     private fun deliver(item: UserItem, images: List<ChatImage>) {
@@ -252,7 +290,7 @@ class ChatSession(val id: String, val dir: File, private val app: Context) {
             val starting = System.currentTimeMillis() - runnerStartedAt < 4000
             if (!isRunnerAlive() && !starting) {
                 runnerStartedAt = System.currentTimeMillis()
-                startRunner(listOf(initializeLine(), control("get_settings", JSONObject()), control("get_context_usage", JSONObject()), line))
+                startRunner(listOf(initializeLine(), peerDeliveryLine(), control("get_settings", JSONObject()), control("get_context_usage", JSONObject()), line))
             } else append(line)
         }
     }
@@ -400,6 +438,15 @@ class ChatSession(val id: String, val dir: File, private val app: Context) {
 
     private fun initializeLine(): String = control("initialize", JSONObject().put("hooks", JSONObject.NULL))
 
+    /** Lets the user answer messages held back from other sessions (they show as HeldItem cards). */
+    private fun peerDeliveryLine(): String = control("set_peer_delivery", JSONObject().put("shows_held_messages", true))
+
+    fun decideHeld(item: HeldItem, decision: String) {
+        if (item.state != "held") return
+        item.state = "deciding"
+        appendAsync(control("decide_held_peer_message", JSONObject().put("hold_id", item.holdId).put("decision", decision)))
+    }
+
     private fun control(subtype: String, extra: JSONObject): String {
         val req = JSONObject(extra.toString()).put("subtype", subtype)
         return JSONObject().put("type", "control_request").put("request_id", "nt-${subtype}-${System.nanoTime()}")
@@ -540,10 +587,13 @@ class ChatSession(val id: String, val dir: File, private val app: Context) {
         items.forEach {
             if (it is AskItem && it.answer == null && (!alive || it.gen < currentGen)) it.answer = "expired"
             if (it is QuestionItem && it.answer == null && (!alive || it.gen < currentGen)) it.answer = "expired"
+            if (it is ToolItem) it.ask?.let { a -> if (a.answer == null && (!alive || a.gen < currentGen)) a.answer = "expired" }
             if (it is ToolItem && !it.done && !alive) it.done = true
+            if (it is HeldItem && !alive && (it.state == "held" || it.state == "deciding")) it.state = "dropped"
         }
         loaded = true
         if (alive) {
+            appendAsync(peerDeliveryLine())
             requestSettings()
             requestContext()
         }
@@ -563,7 +613,9 @@ class ChatSession(val id: String, val dir: File, private val app: Context) {
                 items.forEach {
                     if (it is AskItem && it.answer == null) it.answer = "expired"
                     if (it is QuestionItem && it.answer == null) it.answer = "expired"
+                    if (it is ToolItem) it.ask?.let { a -> if (a.answer == null) a.answer = "expired" }
                     if (it is ToolItem && !it.done) it.done = true
+                    if (it is HeldItem && (it.state == "held" || it.state == "deciding")) it.state = "dropped"
                 }
                 val code = o.optInt("code", 0)
                 if (code != 0 && code != 143 && live) {
@@ -586,6 +638,7 @@ class ChatSession(val id: String, val dir: File, private val app: Context) {
                     }
                 }
                 "thinking_tokens" -> if (live) thinking = true
+                "peer_message_hold" -> handleHeld(o, live)
                 "compact_boundary" -> {
                     items.add(NoteItem("n${counter++}", "Conversation compacted", false))
                     if (live) requestContext()
@@ -632,8 +685,42 @@ class ChatSession(val id: String, val dir: File, private val app: Context) {
                     val what = if (item is QuestionItem) "has a question" else "needs your OK"
                     ChatAlerts.notify(app, this, "$name $what", req.optString("description").ifEmpty { tool })
                 }
-                items.add(item)
+                // Show the question inside the card of the call it is about (same tool, same input).
+                val owner = if (item is AskItem && tool != "ExitPlanMode") {
+                    val wanted = input.toString()
+                    items.asReversed().firstOrNull { it is ToolItem && it.name == tool && it.ask == null && !it.done && it.input?.toString() == wanted } as ToolItem?
+                } else null
+                if (owner != null) {
+                    owner.ask = item as AskItem
+                } else {
+                    items.add(item)
+                }
             }
+        }
+    }
+
+    private fun handleHeld(o: JSONObject, live: Boolean) {
+        val hid = o.optString("hold_id")
+        if (hid.isEmpty()) return
+        val item = items.firstOrNull { it is HeldItem && it.holdId == hid } as HeldItem?
+            ?: HeldItem("h$hid", hid).also { items.add(it) }
+        when (o.optString("state")) {
+            "held" -> {
+                item.from = o.optString("from_name").ifEmpty { o.optString("from") }.ifEmpty { "another session" }
+                o.optJSONObject("preview")?.let { p ->
+                    item.text = p.optString("text") + if (!p.optBoolean("is_whole", true)) " …" else ""
+                }
+                item.canDeliver = o.optBoolean("can_deliver")
+                if (item.state != "delivered" && item.state != "dropped") {
+                    if (item.state != "deciding") item.state = "held"
+                    if (live && !item.notified) {
+                        item.notified = true
+                        ChatAlerts.notify(app, this, "$name: message from ${item.from}", item.text.ifEmpty { "Waiting for your OK" })
+                    }
+                }
+            }
+            "released" -> item.state = "delivered"
+            "dropped" -> item.state = "dropped"
         }
     }
 
@@ -655,6 +742,18 @@ class ChatSession(val id: String, val dir: File, private val app: Context) {
         }
         when (kind) {
             "initialize" -> ChatManager.updateCatalog(body)
+            "decide_held_peer_message" -> {
+                val outcome = body.optString("outcome")
+                items.lastOrNull { it is HeldItem && it.state == "deciding" }?.let { h ->
+                    h as HeldItem
+                    h.state = when (outcome) {
+                        "delivered" -> "delivered"
+                        "waiting" -> "waiting"
+                        "not-decidable" -> "held"
+                        else -> "dropped"
+                    }
+                }
+            }
             "set_model" -> {
                 body.optString("model").takeIf { it.isNotEmpty() }?.let { model = it }
                 if (live) requestSettings()
@@ -965,6 +1064,8 @@ object ChatManager {
     /** Models and slash commands from the last Claude start (kept so idle chats can show them). */
     val models = mutableStateListOf<ModelInfo>()
     val commands = mutableStateListOf<CommandInfo>()
+    /** Set by ModernHost: refreshes the session tabs after a chat got a new name. */
+    var onChatsChanged: (() -> Unit)? = null
     private const val KEY_MODELS = "chat_models_json"
     private const val KEY_COMMANDS = "chat_commands_json"
     private var root: File? = null
@@ -1003,6 +1104,10 @@ object ChatManager {
         chat.name = name.ifBlank { "Claude ${chats.size + 1}" }
         chat.cwd = cwd
         chat.mode = LookSettings.chatMode(ctx)
+        chat.modelChoice = LookSettings.chatModel(ctx)
+        chat.effortChoice = LookSettings.chatEffort(ctx)
+        if (chat.effortChoice.isNotEmpty()) chat.effort = chat.effortChoice
+        if (chat.modelChoice.isNotEmpty()) models.firstOrNull { it.value == chat.modelChoice }?.resolved?.let { chat.model = it }
         chat.saveMeta()
         File(dir, "out.jsonl").createNewFile()
         chats.add(chat)
@@ -1016,6 +1121,15 @@ object ChatManager {
         chat.close()
         chats.remove(chat)
         Thread { Thread.sleep(1500); chat.dir.deleteRecursively() }.start()
+    }
+
+    /** Models from the last Claude start, read from settings without starting the chats (Settings screen). */
+    fun savedModels(ctx: Context): List<ModelInfo> {
+        if (models.isNotEmpty()) return models.toList()
+        return runCatching {
+            val m = JSONArray(LookSettings.prefs(ctx).getString(KEY_MODELS, "[]"))
+            (0 until m.length()).mapNotNull { i -> m.optJSONObject(i)?.let { ModelInfo(it.optString("value"), it.optString("displayName", it.optString("value")), it.optString("description"), it.optString("resolvedModel"), emptyList()) } }
+        }.getOrDefault(emptyList())
     }
 
     /** Sends every chat's waiting messages (network back, app back in front). */

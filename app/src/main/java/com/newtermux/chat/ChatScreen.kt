@@ -12,6 +12,9 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -42,6 +45,10 @@ import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Checklist
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Email
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.TextFields
 import androidx.compose.material.icons.filled.DataUsage
 import androidx.compose.material.icons.filled.Psychology
 import androidx.compose.material.icons.filled.Schedule
@@ -88,6 +95,10 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.TextRange
@@ -190,7 +201,8 @@ fun ChatScreen(chat: ChatSession, colors: LookColors, host: ModernHost) {
                 when (item) {
                     is UserItem -> UserBubble(item, colors) { chat.cancelQueued(item) }
                     is TextItem -> AssistantText(item, colors)
-                    is ToolItem -> Box(Modifier.padding(start = 38.dp)) { ToolCard(item, colors) }
+                    is ToolItem -> Box(Modifier.padding(start = 38.dp)) { ToolCard(item, colors, chat) }
+                    is HeldItem -> HeldCard(item, chat, colors)
                     is AskItem -> AskCard(item, chat, colors)
                     is QuestionItem -> QuestionCard(item, chat, colors)
                     is NoteItem -> NoteRow(item, colors)
@@ -278,7 +290,7 @@ private fun UserBubble(item: UserItem, colors: LookColors, onCancel: () -> Unit)
                     )
                 }
                 if (item.text.isNotEmpty()) {
-                    SelectionContainer { Text(item.text, color = c(colors.onAccent), fontSize = 14.5.sp, lineHeight = 21.sp) }
+                    MessageActions(item.text, colors) { Text(item.text, color = c(colors.onAccent), fontSize = 14.5.sp, lineHeight = 21.sp) }
                 }
             }
         }
@@ -306,7 +318,106 @@ private fun AssistantText(item: TextItem, colors: LookColors) {
     Row(Modifier.fillMaxWidth()) {
         ClaudeAvatar(28.dp)
         Spacer(Modifier.width(10.dp))
-        SelectionContainer(Modifier.weight(1f)) { MarkdownText(item.text, colors) }
+        MessageActions(item.text, colors, Modifier.weight(1f)) { MarkdownText(item.text, colors) }
+    }
+}
+
+/** Long-press a message: Copy, Share or Select text. */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@Composable
+private fun MessageActions(text: String, colors: LookColors, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    var menu by remember { mutableStateOf(false) }
+    var select by remember { mutableStateOf(false) }
+    val ctx = LocalContext.current
+    val clipboard = LocalClipboardManager.current
+    val haptic = LocalHapticFeedback.current
+    Box(
+        modifier.combinedClickable(
+            interactionSource = remember { MutableInteractionSource() },
+            indication = null,
+            onClick = {},
+            onLongClick = {
+                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                menu = true
+            },
+        ),
+    ) {
+        content()
+        NtMenu(menu, { menu = false }, c(colors.dim)) {
+            DropdownMenuItem(
+                text = { Text("Copy") }, leadingIcon = { Icon(Icons.Filled.ContentCopy, null) },
+                onClick = {
+                    menu = false
+                    clipboard.setText(AnnotatedString(text))
+                    android.widget.Toast.makeText(ctx, "Copied", android.widget.Toast.LENGTH_SHORT).show()
+                },
+            )
+            MenuDivider(c(colors.dim))
+            DropdownMenuItem(
+                text = { Text("Share") }, leadingIcon = { Icon(Icons.Filled.Share, null) },
+                onClick = {
+                    menu = false
+                    val send = android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain")
+                        .putExtra(android.content.Intent.EXTRA_TEXT, text)
+                    runCatching {
+                        ctx.startActivity(android.content.Intent.createChooser(send, null).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+                    }
+                },
+            )
+            MenuDivider(c(colors.dim))
+            DropdownMenuItem(
+                text = { Text("Select text") }, leadingIcon = { Icon(Icons.Filled.TextFields, null) },
+                onClick = { menu = false; select = true },
+            )
+        }
+    }
+    if (select) {
+        AlertDialog(
+            onDismissRequest = { select = false },
+            text = {
+                Box(Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState())) {
+                    SelectionContainer { Text(text, fontSize = 14.sp, lineHeight = 20.sp) }
+                }
+            },
+            confirmButton = { TextButton(onClick = { select = false }) { Text("Close") } },
+        )
+    }
+}
+
+@Composable
+private fun HeldCard(item: HeldItem, chat: ChatSession, colors: LookColors) {
+    val accent = c(colors.accent)
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(accent.copy(alpha = 0.07f))
+            .border(1.dp, accent.copy(alpha = 0.5f), RoundedCornerShape(14.dp)).padding(horizontal = 12.dp, vertical = 10.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Filled.Email, null, tint = accent, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(6.dp))
+            Text("Message from ${item.from}", color = c(colors.fg), fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        if (item.text.isNotBlank()) {
+            Text(
+                item.text, color = c(colors.fg), fontSize = 13.sp, lineHeight = 19.sp, maxLines = 10, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(top = 7.dp).fillMaxWidth().clip(RoundedCornerShape(9.dp)).background(c(colors.bg)).padding(horizontal = 10.dp, vertical = 8.dp),
+            )
+        }
+        Spacer(Modifier.height(9.dp))
+        when (item.state) {
+            "held" -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (item.canDeliver) SmallButton("Deliver", colors, primary = true) { chat.decideHeld(item, "deliver") }
+                SmallButton("Drop", colors) { chat.decideHeld(item, "drop") }
+            }
+            else -> Text(
+                when (item.state) {
+                    "deciding" -> "…"
+                    "waiting" -> "Delivered when Claude is free"
+                    "delivered" -> "Delivered"
+                    else -> "Not delivered"
+                },
+                color = c(colors.dim), fontSize = 12.5.sp,
+            )
+        }
     }
 }
 
@@ -389,11 +500,16 @@ private fun diffCounts(input: JSONObject?): Pair<Int, Int>? {
 }
 
 @Composable
-private fun ToolCard(item: ToolItem, colors: LookColors) {
+private fun ToolCard(item: ToolItem, colors: LookColors, chat: ChatSession) {
     var open by remember(item.key) { mutableStateOf(item.name == "Edit" || item.name == "MultiEdit" || item.name == "TodoWrite") }
+    val ask = item.ask
+    val asking = ask != null && ask.answer == null
+    // Show the full call while Claude waits for an answer about it.
+    LaunchedEffect(asking) { if (asking) open = true }
+    val yellow = c(colors.yellow)
     Column(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(c(colors.panel))
-            .border(1.dp, c(colors.line), RoundedCornerShape(12.dp)),
+            .border(1.dp, if (asking) yellow.copy(alpha = 0.6f) else c(colors.line), RoundedCornerShape(12.dp)),
     ) {
         Row(
             Modifier.fillMaxWidth().clickable { open = !open }.padding(horizontal = 10.dp, vertical = 8.dp),
@@ -419,6 +535,43 @@ private fun ToolCard(item: ToolItem, colors: LookColors) {
             Box(Modifier.fillMaxWidth().height(1.dp).background(c(colors.line)))
             Column(Modifier.fillMaxWidth().background(c(colors.bg)).padding(horizontal = 10.dp, vertical = 8.dp)) {
                 ToolBody(item, colors)
+            }
+        }
+        if (ask != null) {
+            Box(Modifier.fillMaxWidth().height(1.dp).background(if (asking) yellow.copy(alpha = 0.4f) else c(colors.line)))
+            Column(
+                Modifier.fillMaxWidth().background(if (asking) yellow.copy(alpha = 0.08f) else Color.Transparent)
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+            ) {
+                when (val a = ask.answer) {
+                    null -> {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Filled.Shield, null, tint = yellow, modifier = Modifier.size(14.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(askTitle(ask.toolName), color = c(colors.fg), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                        if (ask.description.isNotBlank()) {
+                            Text(ask.description, color = c(colors.dim), fontSize = 12.sp, modifier = Modifier.padding(top = 3.dp))
+                        }
+                        Spacer(Modifier.height(7.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            SmallButton("Allow", colors, primary = true) { chat.answer(ask, "allow") }
+                            if (ask.suggestions != null && ask.suggestions.length() > 0) {
+                                SmallButton("Always", colors) { chat.answer(ask, "always") }
+                            }
+                            SmallButton("Deny", colors) { chat.answer(ask, "deny") }
+                        }
+                    }
+                    else -> Text(
+                        when (a) {
+                            "allow", "answered" -> "Allowed"
+                            "always" -> "Allowed from now on"
+                            "deny" -> "Denied"
+                            else -> "Expired"
+                        },
+                        color = c(colors.dim), fontSize = 12.sp,
+                    )
+                }
             }
         }
     }

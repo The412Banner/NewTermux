@@ -928,6 +928,13 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
             });
         }
 
+        ImageButton btnNewChat = findViewById(R.id.btn_new_chat);
+        if (btnNewChat != null) {
+            btnNewChat.setOnClickListener(v -> {
+                if (mModernHost != null) mModernHost.startChat();
+            });
+        }
+
         ImageButton btnNewSession = findViewById(R.id.btn_new_session);
         if (btnNewSession != null) {
             btnNewSession.setOnClickListener(v -> {
@@ -946,7 +953,7 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
                         if (mTermuxTerminalSessionActivityClient != null)
                             mTermuxTerminalSessionActivityClient.addNewSession(false, null);
                     } else if (mModernHost != null) {
-                        mModernHost.newChatDialog();
+                        mModernHost.startChat();
                     }
                     return true;
                 });

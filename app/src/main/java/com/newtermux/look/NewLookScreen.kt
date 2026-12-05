@@ -180,10 +180,22 @@ private fun ChatSection() {
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
     )
     ChoiceLine("Start mode", LookSettings.CHAT_MODES, LookSettings.chatMode(ctx)) { LookSettings.setString(ctx, LookSettings.KEY_CHAT_MODE, it) }
+    val models = remember {
+        listOf("" to "Default") + com.newtermux.chat.ChatManager.savedModels(ctx)
+            .filter { it.value in listOf("opus", "fable", "sonnet", "haiku") }.map { it.value to it.display }
+            .ifEmpty { listOf("opus" to "Opus", "fable" to "Fable", "sonnet" to "Sonnet", "haiku" to "Haiku") }
+    }
+    ChoiceLine("Start model", models, LookSettings.chatModel(ctx)) { LookSettings.setString(ctx, LookSettings.KEY_CHAT_MODEL, it) }
+    ChoiceLine(
+        "Start effort",
+        listOf("" to "Default", "low" to "low", "medium" to "medium", "high" to "high", "xhigh" to "xhigh", "max" to "max"),
+        LookSettings.chatEffort(ctx),
+    ) { LookSettings.setString(ctx, LookSettings.KEY_CHAT_EFFORT, it) }
+    SwitchLine("Chat button in toolbar", null, LookSettings.chatButton(ctx)) { LookSettings.setBool(ctx, LookSettings.KEY_CHAT_BUTTON, it) }
     SwitchLine("Chat beside the terminal when sideways", null, LookSettings.splitLandscape(ctx)) { LookSettings.setBool(ctx, LookSettings.KEY_SPLIT, it) }
     SwitchLine("Chat notifications", null, LookSettings.chatNotify(ctx)) { LookSettings.setBool(ctx, LookSettings.KEY_CHAT_NOTIFY, it) }
     Text(
-        "New chat: long-press + in the toolbar",
+        "New chat: chat button or long-press + in the toolbar",
         style = MaterialTheme.typography.bodyMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),

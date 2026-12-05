@@ -102,6 +102,28 @@ class ModernHost(private val activity: TermuxActivity) {
     }
 
     companion object {
+        /** Installs Claude Code inside proot-distro Ubuntu. NT_DISTRO / NT_NO_LOGIN are for testing. */
+        private val SETUP_SCRIPT = """#!/data/data/com.termux/files/usr/bin/bash
+# NewTermux: install Claude Code inside proot-distro Ubuntu, then sign in.
+D="${'$'}{NT_DISTRO:-ubuntu}"
+P=/data/data/com.termux/files/usr
+set -e
+echo "== Claude setup (Ubuntu container: ${'$'}D) =="
+if ! command -v proot-distro >/dev/null 2>&1; then
+  echo "-- installing proot-distro"
+  pkg install -y proot-distro
+fi
+if [ ! -d "${'$'}P/var/lib/proot-distro/containers/${'$'}D" ] && [ ! -d "${'$'}P/var/lib/proot-distro/installed-rootfs/${'$'}D" ]; then
+  echo "-- installing Ubuntu"
+  if [ "${'$'}D" = ubuntu ]; then proot-distro install ubuntu; else proot-distro install --override-alias "${'$'}D" ubuntu; fi
+fi
+echo "-- installing Claude Code"
+proot-distro login "${'$'}D" -- bash -c 'set -e; if ! command -v curl >/dev/null 2>&1; then apt-get update && apt-get install -y curl ca-certificates; fi; curl -fsSL https://claude.ai/install.sh | bash'
+if [ -n "${'$'}NT_NO_LOGIN" ]; then echo "== Claude Code installed (sign-in skipped) =="; exit 0; fi
+echo
+echo "== Sign in to Claude below. When it is ready, type /exit, then tap the chat button. =="
+exec proot-distro login "${'$'}D" -- env IS_SANDBOX=1 /root/.local/bin/claude
+"""
         private const val KEY_CRASH_OFF = "crash_turned_off"
         @Volatile private var guardInstalled = false
         @Volatile private var current: ModernHost? = null
@@ -115,6 +137,7 @@ class ModernHost(private val activity: TermuxActivity) {
             android.widget.Toast.makeText(activity, "Shell cards were turned off after a crash", android.widget.Toast.LENGTH_LONG).show()
         }
         ChatManager.init(activity)
+        ChatManager.onChatsChanged = { activity.updateSessionTabs() }
         val overlayCompose = ComposeView(activity).apply {
             setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
             setContent { NewTermuxComposeTheme(activity) { OverlayContent() } }
@@ -352,6 +375,8 @@ class ModernHost(private val activity: TermuxActivity) {
         activity.termuxService?.termuxSessions?.forEach { it.terminalSession?.emulator?.setCursorStyle() }
 
         colors = LookColors.from(ctx, activity.currentSession)
+        activity.findViewById<View>(com.termux.R.id.btn_new_chat)?.visibility =
+            if (LookSettings.chatButton(ctx)) View.VISIBLE else View.GONE
         applyPanel()
         applyKeys()
         refresh()
@@ -423,6 +448,40 @@ class ModernHost(private val activity: TermuxActivity) {
     }
 
     // ------------------------------------------------------------------ chats
+
+    /** Chat button: new chat when Claude Code is set up, else offers the setup. */
+    fun startChat() {
+        if (LookSettings.claudeInstalled(activity)) newChatDialog() else setupDialog()
+    }
+
+    private fun setupDialog() {
+        AlertDialog.Builder(activity)
+            .setTitle("Set up Claude")
+            .setMessage("Claude Code is not installed. Install it inside Ubuntu now? You sign in at the end.")
+            .setPositiveButton("Set up") { _, _ -> runSetup() }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    /** Opens a terminal session that installs Ubuntu (if needed) and Claude Code, then starts the sign-in. */
+    private fun runSetup() {
+        val script = java.io.File(TermuxConstants.TERMUX_HOME_DIR_PATH, ".newtermux/setup-claude.sh")
+        runCatching {
+            script.parentFile?.mkdirs()
+            script.writeText(SETUP_SCRIPT)
+            script.setExecutable(true)
+        }.onFailure {
+            android.widget.Toast.makeText(activity, "Could not write the setup script", android.widget.Toast.LENGTH_LONG).show()
+            return
+        }
+        shownChatId = null
+        refresh()
+        activity.termuxTerminalSessionClient?.addNewSession(false, "Claude setup")
+        val session = activity.currentSession ?: return
+        cardsMode[session.mHandle] = false
+        handler.postDelayed({ session.write("bash ${script.path}\r") }, 1200)
+        activity.updateSessionTabs()
+    }
 
     fun newChatDialog() {
         val ctx = activity
