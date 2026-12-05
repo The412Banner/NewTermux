@@ -1,5 +1,10 @@
 # NewTermux Progress Log
 
+## 2026-12-05 — Header mascot + choose Claude's picture (feature/chat-avatars, device-proven)
+- User: a mascot in the chat header next to Chat | Terminal, and a way to replace the Claude logo with it or with their own picture by a tap. Claude Code's own mascot (Clawd) is Anthropic's character, so NewTermux gets original ones: Termy, Shelly, Bitbot (16x16 pixel drawings in Mascots.kt). User picked my suggestion: one picture for all chats, each chat can override.
+- Built c30106b: header mascot (Settings › New look › Header mascot, default Termy, or Off; blinks, bobs while Claude works); tap the header avatar → All chats / This chat → Claude mark, Termy, Shelly, Bitbot or Your picture… (center-cropped 256 px PNG); "Use the all-chats picture" clears a chat's own choice.
+- CI 47555747736 green; installed on the Pocket FIT 13:52 EST. Tested: mascot in the header, per-chat Shelly, own picture via the photo picker, reset, all-chats Bitbot and back — all pass; settings restored (Claude mark). Not tested: the Header mascot setting's other choices, the bob animation while busy.
+
 ## 2026-12-05 — ChaliceChore PRs: reviews posted, #24 + #25 tested and merged (main)
 - Re-reviewed #24–#27 against main 7410d2f (= installed 2.1.0-pre.1 app code); all merge cleanly; all four together build (feature/chalice-prs-combined-test c06b827, CI 47551924792).
 - User: post the reviews, merge #24 + #25 after a device test, ChaliceChore fixes #26/#27, #27's default is his call.
