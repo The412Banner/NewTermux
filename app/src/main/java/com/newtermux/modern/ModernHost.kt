@@ -90,6 +90,7 @@ class ModernHost(private val activity: TermuxActivity) {
 
     /** onResume: remember to focus the input box once the window really has focus. */
     fun onActivityResumed() {
+        ChatManager.flushQueues()
         focusOnWindowFocus = isOverlayShown()
     }
 

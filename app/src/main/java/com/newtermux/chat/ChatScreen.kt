@@ -44,6 +44,7 @@ import androidx.compose.material.icons.filled.Checklist
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DataUsage
 import androidx.compose.material.icons.filled.Psychology
+import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Edit
@@ -187,7 +188,7 @@ fun ChatScreen(chat: ChatSession, colors: LookColors, host: ModernHost) {
             }
             items(chat.items, key = { it.key }) { item ->
                 when (item) {
-                    is UserItem -> UserBubble(item, colors)
+                    is UserItem -> UserBubble(item, colors) { chat.cancelQueued(item) }
                     is TextItem -> AssistantText(item, colors)
                     is ToolItem -> Box(Modifier.padding(start = 38.dp)) { ToolCard(item, colors) }
                     is AskItem -> AskCard(item, chat, colors)
@@ -251,7 +252,8 @@ private fun prettyModel(m: String): String {
 }
 
 @Composable
-private fun UserBubble(item: UserItem, colors: LookColors) {
+private fun UserBubble(item: UserItem, colors: LookColors, onCancel: () -> Unit) {
+    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
         Box(
             Modifier.widthIn(max = 320.dp)
@@ -280,6 +282,21 @@ private fun UserBubble(item: UserItem, colors: LookColors) {
                 }
             }
         }
+    }
+    if (item.queued) {
+        Row(
+            Modifier.padding(top = 4.dp, end = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Icon(Icons.Filled.Schedule, null, tint = c(colors.dim), modifier = Modifier.size(13.dp))
+            Text("Waiting for connection", color = c(colors.dim), fontSize = 12.sp)
+            Text(
+                "Cancel", color = c(colors.accent), fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.clip(RoundedCornerShape(6.dp)).clickable(onClick = onCancel).padding(horizontal = 4.dp, vertical = 2.dp),
+            )
+        }
+    }
     }
 }
 
@@ -763,7 +780,7 @@ private fun Composer(chat: ChatSession, colors: LookColors, focusTick: Int, host
                     contentAlignment = Alignment.Center,
                 ) { Text("/", color = c(colors.dim), fontSize = 19.sp, fontWeight = FontWeight.SemiBold, fontFamily = Mono) }
                 Box(Modifier.weight(1f).padding(horizontal = 6.dp, vertical = 9.dp)) {
-                    if (text.isEmpty()) Text("Message Claude…", color = c(colors.dim), fontSize = 14.5.sp)
+                    if (text.isEmpty()) Text(if (ChatNet.online) "Message Claude…" else "Offline · sends when back online", color = c(colors.dim), fontSize = 14.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     BasicTextField(
                         value = field,
                         onValueChange = { field = it },

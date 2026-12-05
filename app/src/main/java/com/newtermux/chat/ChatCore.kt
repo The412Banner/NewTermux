@@ -39,6 +39,8 @@ class UserItem(
     val thumbs: List<android.graphics.Bitmap> = emptyList(),
 ) : ChatItem() {
     var pending by mutableStateOf(true)
+    /** Typed while offline; waits in the chat until a network is back. */
+    var queued by mutableStateOf(false)
 }
 
 /** An image attached to a chat message: JPEG/PNG bytes as base64 plus a small preview. */
@@ -68,6 +70,18 @@ object ChatImages {
         val tf = 240f / maxOf(bmp.width, bmp.height)
         val thumb = if (tf < 1f) android.graphics.Bitmap.createScaledBitmap(bmp, (bmp.width * tf).toInt().coerceAtLeast(1), (bmp.height * tf).toInt().coerceAtLeast(1), true) else bmp
         ChatImage(android.util.Base64.encodeToString(out.toByteArray(), android.util.Base64.NO_WRAP), "image/jpeg", thumb)
+    }.getOrNull()
+
+    /** Rebuilds an attached image (with preview) from saved base64, e.g. for a waiting message. */
+    fun fromBase64(data: String, mediaType: String): ChatImage? = runCatching {
+        val bytes = android.util.Base64.decode(data, android.util.Base64.DEFAULT)
+        val b = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, b)
+        var sample = 1
+        while (maxOf(b.outWidth, b.outHeight) / (sample * 2) >= 240) sample *= 2
+        val thumb = android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size,
+            android.graphics.BitmapFactory.Options().apply { inSampleSize = sample }) ?: return null
+        ChatImage(data, mediaType, thumb)
     }.getOrNull()
 }
 
@@ -148,6 +162,11 @@ class ChatSession(val id: String, val dir: File, private val app: Context) {
     var preview by mutableStateOf("")
     var lastActivity by mutableLongStateOf(0L)
 
+    private class Queued(val item: UserItem, val images: List<ChatImage>)
+    private val queue = ArrayList<Queued>()
+    private val queueFile = File(dir, "queue.json")
+    @Volatile private var runnerStartedAt = 0L
+
     private val outFile = File(dir, "out.jsonl")
     private val inFile = File(dir, "in.jsonl")
     private val metaFile = File(dir, "meta.json")
@@ -195,6 +214,17 @@ class ChatSession(val id: String, val dir: File, private val app: Context) {
         if (t.isEmpty() && images.isEmpty()) return
         val item = UserItem("u${System.nanoTime()}", t, images.size, images.map { it.thumb })
         items.add(item)
+        if (!ChatNet.isOnline()) {
+            item.queued = true
+            queue.add(Queued(item, images))
+            saveQueue()
+            return
+        }
+        deliver(item, images)
+    }
+
+    private fun deliver(item: UserItem, images: List<ChatImage>) {
+        val t = item.text
         pendingUsers.addLast(item)
         busy = true
         thinking = false
@@ -217,10 +247,69 @@ class ChatSession(val id: String, val dir: File, private val app: Context) {
             .put("session_id", "")
             .toString()
         io.execute {
-            if (!isRunnerAlive()) {
+            // A runner started a moment ago may not have written runner.pid yet; it reads in.jsonl
+            // from where it started, so later lines just get appended.
+            val starting = System.currentTimeMillis() - runnerStartedAt < 4000
+            if (!isRunnerAlive() && !starting) {
+                runnerStartedAt = System.currentTimeMillis()
                 startRunner(listOf(initializeLine(), control("get_settings", JSONObject()), control("get_context_usage", JSONObject()), line))
             } else append(line)
         }
+    }
+
+    /** Sends messages that waited for a connection, oldest first. */
+    fun flushQueue() {
+        if (queue.isEmpty() || !ChatNet.isOnline()) return
+        val list = queue.toList()
+        queue.clear()
+        saveQueue()
+        list.forEach {
+            it.item.queued = false
+            deliver(it.item, it.images)
+        }
+    }
+
+    fun cancelQueued(item: UserItem) {
+        if (queue.removeAll { it.item === item }) {
+            items.remove(item)
+            saveQueue()
+        }
+    }
+
+    private fun saveQueue() {
+        val arr = JSONArray()
+        queue.forEach { q ->
+            val imgs = JSONArray()
+            q.images.forEach { imgs.put(JSONObject().put("t", it.mediaType).put("d", it.base64)) }
+            arr.put(JSONObject().put("text", q.item.text).put("images", imgs))
+        }
+        val data = arr.toString()
+        val empty = queue.isEmpty()
+        io.execute { runCatching { if (empty) queueFile.delete() else queueFile.writeText(data) } }
+    }
+
+    /** Reads waiting messages saved by an earlier app run (reader thread). */
+    private fun readQueueFile(): List<Pair<String, List<ChatImage>>> = runCatching {
+        if (!queueFile.exists()) return emptyList()
+        val arr = JSONArray(queueFile.readText())
+        (0 until arr.length()).mapNotNull { i ->
+            val o = arr.optJSONObject(i) ?: return@mapNotNull null
+            val imgs = o.optJSONArray("images")
+            val list = if (imgs == null) emptyList() else (0 until imgs.length()).mapNotNull { j ->
+                imgs.optJSONObject(j)?.let { ChatImages.fromBase64(it.optString("d"), it.optString("t", "image/jpeg")) }
+            }
+            o.optString("text") to list
+        }
+    }.getOrDefault(emptyList())
+
+    private fun restoreQueue(saved: List<Pair<String, List<ChatImage>>>) {
+        if (saved.isEmpty() || queue.isNotEmpty()) return
+        saved.forEach { (text, imgs) ->
+            val item = UserItem("q${counter++}", text, imgs.size, imgs.map { it.thumb }).also { it.queued = true }
+            items.add(item)
+            queue.add(Queued(item, imgs))
+        }
+        flushQueue()
     }
 
     fun interrupt() {
@@ -426,7 +515,11 @@ class ChatSession(val id: String, val dir: File, private val app: Context) {
                 } else if (bulk) {
                     bulk = false
                     val alive = isRunnerAlive()
-                    main.post { finishLoad(alive) }
+                    val saved = readQueueFile()
+                    main.post {
+                        finishLoad(alive)
+                        restoreQueue(saved)
+                    }
                 }
                 Thread.sleep(if (running || bulk) 90 else 400)
             } catch (e: InterruptedException) {
@@ -883,6 +976,7 @@ object ChatManager {
     fun init(ctx: Context) {
         if (::appContext.isInitialized) return
         appContext = ctx.applicationContext
+        ChatNet.start(appContext)
         val p = LookSettings.prefs(appContext)
         runCatching { parseCatalog(JSONArray(p.getString(KEY_MODELS, "[]")), JSONArray(p.getString(KEY_COMMANDS, "[]"))) }
         val dirs = rootDir().listFiles()?.filter { File(it, "meta.json").exists() } ?: emptyList()
@@ -923,6 +1017,10 @@ object ChatManager {
         chats.remove(chat)
         Thread { Thread.sleep(1500); chat.dir.deleteRecursively() }.start()
     }
+
+    /** Sends every chat's waiting messages (network back, app back in front). */
+    @JvmStatic
+    fun flushQueues() = chats.forEach { it.flushQueue() }
 
     /** Stores the models + commands from an initialize reply. */
     fun updateCatalog(body: JSONObject) {
