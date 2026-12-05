@@ -1,5 +1,14 @@
 # NewTermux Progress Log
 
+## 2026-12-05 — Merged + pre-release v2.1.0-pre.1 + dependabot (main, released as pre-release)
+- User go: "finish everything you just mentioned … hand me finished working installed app".
+- Backup `refs/backup/20261205/main-before-new-look` = 33c9a7fc; main fast-forwarded to feature/new-look 7f06c866 (tree = tested build ad9270f + PROGRESS_LOG only).
+- Release-cut a7aba026 "Release 2.1.0-pre.1 (versionCode 32)"; main CI 47505456939 green; tag v2.1.0-pre.1 → a7aba026; release run 47505908906 green; pre-release with 10 APKs, Latest still v2.0.2; notes: What's new + credits (JetBrains Mono, Fira Code — OFL 1.1; Material Icons — Apache 2.0).
+- Release arm64 APK (sha 0c1b89d2…, = GitHub digest) installed on the Pocket FIT 04:52 EST: versionName 2.1.0-pre.1, vc 32, no crash.
+- Dependabot #12 (gradle/actions 6), #13 (checkout 7), #18 (setup-java 6) squash-merged after backup `main-before-dependabot` = a7aba026; main CI 47506619267 green.
+- Cleanup: test chat deleted (through its ⋮ › Delete chat), Start model back to Default, test files removed. 17 intermediate test APKs left in the FIT Download (delete = user word); branch feature/new-look kept.
+- Open: "Set up Claude" sign-in step not run on a device; ChaliceChore PRs #24–#27 need a rebase onto the new main (review findings in notes).
+
 ## 2026-12-05 — Batch 2 + Set up Claude + full device test round (feature/new-look, device-proven)
 - User (03:3x EST): "run the tests yourself using root, finish everything you just mentioned … hand me finished working installed app".
 - Built dd9fb89: long-press Copy/Share/Select text; permission question inside its tool card; held cross-session messages (set_peer_delivery / peer_message_hold / decide_held_peer_message, formats read from Claude Code 2.1.337); chat names from the first message; Start model / Start effort / Chat button settings; toolbar chat button + "Set up Claude" (installs proot-distro Ubuntu if needed + Claude Code via the official install.sh, then sign-in).
