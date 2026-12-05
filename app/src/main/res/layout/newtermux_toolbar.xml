@@ -48,6 +48,25 @@
                 android:visibility="gone" />
         </FrameLayout>
 
+        <!-- Landscape: session tabs in the bar instead of the preview row (TermuxActivity.applyTopTabs) -->
+        <HorizontalScrollView
+            android:id="@+id/top_tabs_scroll"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:scrollbars="none"
+            android:visibility="gone">
+
+            <LinearLayout
+                android:id="@+id/top_tabs_container"
+                android:layout_width="wrap_content"
+                android:layout_height="match_parent"
+                android:orientation="horizontal"
+                android:gravity="center_vertical"
+                android:paddingStart="12dp"
+                android:paddingEnd="8dp" />
+        </HorizontalScrollView>
+
         <!-- Autocorrect Toggle Button (tint = on/off, set in TermuxActivity) -->
         <ImageButton
             android:id="@+id/btn_autocorrect_toggle"

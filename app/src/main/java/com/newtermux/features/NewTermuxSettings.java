@@ -26,6 +26,7 @@ public class NewTermuxSettings {
     public static final String KEY_EXTRA_KEYS_VISIBLE        = "extra_keys_visible";
     public static final String KEY_EXTRA_KEYS_IN_DRAWER      = "extra_keys_in_drawer";
     public static final String KEY_KEEP_ALIVE_BACKGROUND     = "keep_alive_background";
+    public static final String KEY_HIDE_STATUS_BAR_LANDSCAPE = "hide_status_bar_landscape";
     // Internal one-time gate: set once we have shown the battery-optimization nudge.
     public static final String KEY_BATTERY_OPT_PROMPTED      = "battery_opt_prompted";
     // Screen layout per orientation (String values below), set in Settings → Appearance.
@@ -66,6 +67,9 @@ public class NewTermuxSettings {
     }
     public static boolean isSessionTabsEnabled(Context ctx) {
         return prefs(ctx).getBoolean(KEY_SESSION_TABS, true);
+    }
+    public static boolean isHideStatusBarLandscape(Context ctx) {
+        return prefs(ctx).getBoolean(KEY_HIDE_STATUS_BAR_LANDSCAPE, true);
     }
     public static boolean isAutocorrectEnabled(Context ctx) {
         return prefs(ctx).getBoolean(KEY_AUTOCORRECT, true);
@@ -157,6 +161,7 @@ public class NewTermuxSettings {
             case KEY_EXTRA_KEYS_VISIBLE:           return isExtraKeysVisible(ctx);
             case KEY_EXTRA_KEYS_IN_DRAWER:         return isExtraKeysInDrawer(ctx);
             case KEY_KEEP_ALIVE_BACKGROUND:        return isKeepAliveInBackground(ctx);
+            case KEY_HIDE_STATUS_BAR_LANDSCAPE:    return isHideStatusBarLandscape(ctx);
             default:                               return prefs(ctx).getBoolean(key, false);
         }
     }

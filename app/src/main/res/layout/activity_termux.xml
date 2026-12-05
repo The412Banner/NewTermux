@@ -23,7 +23,7 @@
             android:id="@+id/drawer_layout"
             android:layout_width="match_parent"
             android:layout_alignParentTop="true"
-            android:layout_above="@+id/terminal_toolbar_view_pager"
+            android:layout_alignParentBottom="true"
             android:layout_height="match_parent">
 
             <!-- Content row: optional chat pane (landscape split) + terminal container -->
@@ -41,10 +41,18 @@
                     android:layout_weight="1"
                     android:visibility="gone" />
 
-                <FrameLayout
-                    android:id="@+id/nt_terminal_container"
+                <!-- Terminal + its extra keys: in the landscape split the keys stay under the terminal only -->
+                <LinearLayout
+                    android:id="@+id/nt_terminal_column"
                     android:layout_width="0dp"
                     android:layout_height="match_parent"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                <FrameLayout
+                    android:id="@+id/nt_terminal_container"
+                    android:layout_width="match_parent"
+                    android:layout_height="0dp"
                     android:layout_weight="1">
 
                     <com.termux.view.TerminalView
@@ -81,6 +89,14 @@
                         android:textStyle="bold"
                         android:visibility="gone" />
                 </FrameLayout>
+
+                <androidx.viewpager.widget.ViewPager
+                    android:id="@+id/terminal_toolbar_view_pager"
+                    android:visibility="gone"
+                    android:layout_width="match_parent"
+                    android:layout_height="37.5dp"
+                    android:background="@color/black" />
+                </LinearLayout>
             </LinearLayout>
 
             <!-- ScrollView so the command buttons stay reachable when they don't fit the height -->
@@ -166,14 +182,6 @@
             </LinearLayout>
 
         </androidx.drawerlayout.widget.DrawerLayout>
-
-        <androidx.viewpager.widget.ViewPager
-            android:id="@+id/terminal_toolbar_view_pager"
-            android:visibility="gone"
-            android:layout_width="match_parent"
-            android:layout_height="37.5dp"
-            android:background="@color/black"
-            android:layout_alignParentBottom="true" />
 
     </RelativeLayout>
 

@@ -94,6 +94,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -146,6 +147,9 @@ fun ChatScreen(chat: ChatSession, colors: LookColors, host: ModernHost) {
     var confirmDelete by remember { mutableStateOf(false) }
     var pickAvatar by remember { mutableStateOf(false) }
 
+    // Landscape: model / effort / context / mode move from the composer into the header line
+    val compact = LocalConfiguration.current.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+
     Column(Modifier.fillMaxSize().background(c(colors.bg))) {
         // ---- top bar
         Row(
@@ -155,8 +159,20 @@ fun ChatScreen(chat: ChatSession, colors: LookColors, host: ModernHost) {
             ChatAvatar(chat, 28.dp, colors, Modifier.clickable { pickAvatar = true })
             Column(Modifier.weight(1f).padding(start = 10.dp)) {
                 Text(chat.name, color = c(colors.fg), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                val sub = listOf(prettyModel(chat.model), chat.cwd).filter { it.isNotEmpty() }.joinToString(" · ")
-                Text(sub, color = c(colors.dim), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (compact) {
+                    Row(
+                        Modifier.horizontalScroll(rememberScrollState()),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        ModelChip(chat, colors, compact = true)
+                        EffortChip(chat, colors, compact = true)
+                        ContextChip(chat, colors, compact = true)
+                        ModeChip(chat, colors, compact = true)
+                    }
+                } else {
+                    val sub = listOf(prettyModel(chat.model), chat.cwd).filter { it.isNotEmpty() }.joinToString(" · ")
+                    Text(sub, color = c(colors.dim), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
             }
             Mascot.of(LookSettings.headerMascot(LocalContext.current))?.let { m ->
                 PixelMascot(m, 30.dp, Modifier.padding(end = 8.dp), working = chat.busy)
@@ -229,7 +245,7 @@ fun ChatScreen(chat: ChatSession, colors: LookColors, host: ModernHost) {
         }
 
         // ---- composer
-        Composer(chat, colors, host.focusTick, host)
+        Composer(chat, colors, host.focusTick, host, compact)
     }
 
     if (pickAvatar) {
@@ -868,7 +884,7 @@ private fun askTitle(tool: String): String = when (tool) {
 }
 
 @Composable
-private fun Composer(chat: ChatSession, colors: LookColors, focusTick: Int, host: ModernHost) {
+private fun Composer(chat: ChatSession, colors: LookColors, focusTick: Int, host: ModernHost, compact: Boolean = false) {
     val focus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
     DisposableEffect(host) {
@@ -882,7 +898,6 @@ private fun Composer(chat: ChatSession, colors: LookColors, focusTick: Int, host
     var field by remember(chat.id) { mutableStateOf(TextFieldValue("")) }
     val text = field.text
     fun setText(t: String) { field = TextFieldValue(t, TextRange(t.length)) }
-    var modeMenu by remember { mutableStateOf(false) }
     val attachments = remember(chat.id) { mutableStateListOf<ChatImage>() }
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -897,32 +912,17 @@ private fun Composer(chat: ChatSession, colors: LookColors, focusTick: Int, host
     Column(Modifier.fillMaxWidth().background(c(colors.bg))) {
         Box(Modifier.fillMaxWidth().height(1.dp).background(c(colors.line)))
         Column(Modifier.padding(start = 10.dp, end = 10.dp, top = 8.dp, bottom = 10.dp)) {
-            Row(
+            val agents = chat.items.count { it is ToolItem && (it.name == "Task" || it.name == "Agent") && !it.done }
+            if (!compact || agents > 0) Row(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(bottom = 8.dp),
             ) {
-                Box {
-                    val label = LookSettings.CHAT_MODES.firstOrNull { it.first == chat.mode }?.second ?: chat.mode
-                    Pill(
-                        label, colors, icon = Icons.Filled.Shield,
-                        tint = if (chat.mode == "bypassPermissions") c(colors.red) else null,
-                        onClick = { modeMenu = true },
-                    )
-                    NtMenu(modeMenu, { modeMenu = false }, c(colors.dim)) {
-                        LookSettings.CHAT_MODES.forEachIndexed { i, (key, name) ->
-                            if (i > 0) MenuDivider(c(colors.dim))
-                            DropdownMenuItem(
-                                text = { Text(name, fontWeight = if (key == chat.mode) FontWeight.SemiBold else FontWeight.Normal) },
-                                leadingIcon = { if (key == chat.mode) Icon(Icons.Filled.Check, null) else Spacer(Modifier.size(24.dp)) },
-                                onClick = { modeMenu = false; chat.setPermissionMode(key) },
-                            )
-                        }
-                    }
+                if (!compact) {
+                    ModeChip(chat, colors)
+                    ModelChip(chat, colors)
+                    EffortChip(chat, colors)
+                    ContextChip(chat, colors)
                 }
-                ModelChip(chat, colors)
-                EffortChip(chat, colors)
-                ContextChip(chat, colors)
-                val agents = chat.items.count { it is ToolItem && (it.name == "Task" || it.name == "Agent") && !it.done }
                 if (agents > 0) Pill("$agents agent" + if (agents > 1) "s" else "", colors, icon = Icons.Filled.Group)
             }
             if (attachments.isNotEmpty()) {
@@ -1005,13 +1005,53 @@ private fun currentModel(chat: ChatSession): ModelInfo? {
         ?: list.firstOrNull { it.value == "default" }
 }
 
+/** Composer pill, or in [compact] mode a small tappable word for the header line ("· " before all but the first). */
 @Composable
-private fun ModelChip(chat: ChatSession, colors: LookColors) {
+private fun ChatChip(
+    label: String, colors: LookColors, compact: Boolean, first: Boolean = false,
+    icon: ImageVector? = null, tint: Color? = null, onClick: () -> Unit,
+) {
+    if (!compact) {
+        Pill(label, colors, icon = icon, tint = tint, onClick = onClick)
+        return
+    }
+    Text(
+        (if (first) "" else " · ") + label,
+        color = tint ?: c(colors.dim), fontSize = 12.sp, maxLines = 1,
+        modifier = Modifier.clickable(onClick = onClick),
+    )
+}
+
+@Composable
+private fun ModeChip(chat: ChatSession, colors: LookColors, compact: Boolean = false) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        val label = LookSettings.CHAT_MODES.firstOrNull { it.first == chat.mode }?.second ?: chat.mode
+        ChatChip(
+            label, colors, compact, icon = Icons.Filled.Shield,
+            tint = if (chat.mode == "bypassPermissions") c(colors.red) else null,
+            onClick = { open = true },
+        )
+        NtMenu(open, { open = false }, c(colors.dim)) {
+            LookSettings.CHAT_MODES.forEachIndexed { i, (key, name) ->
+                if (i > 0) MenuDivider(c(colors.dim))
+                DropdownMenuItem(
+                    text = { Text(name, fontWeight = if (key == chat.mode) FontWeight.SemiBold else FontWeight.Normal) },
+                    leadingIcon = { if (key == chat.mode) Icon(Icons.Filled.Check, null) else Spacer(Modifier.size(24.dp)) },
+                    onClick = { open = false; chat.setPermissionMode(key) },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ModelChip(chat: ChatSession, colors: LookColors, compact: Boolean = false) {
     var open by remember { mutableStateOf(false) }
     var more by remember { mutableStateOf(false) }
     val label = prettyModel(chat.model).ifEmpty { currentModel(chat)?.display ?: "Model" }
     Box {
-        Pill(label, colors, icon = Icons.Filled.Psychology, onClick = { open = true; more = false })
+        ChatChip(label, colors, compact, first = true, icon = Icons.Filled.Psychology, onClick = { open = true; more = false })
         NtMenu(open, { open = false }, c(colors.dim)) {
             val list = modelList()
             val picked = chat.modelChoice.ifEmpty { "default" }
@@ -1039,12 +1079,12 @@ private fun ModelChip(chat: ChatSession, colors: LookColors) {
 }
 
 @Composable
-private fun EffortChip(chat: ChatSession, colors: LookColors) {
+private fun EffortChip(chat: ChatSession, colors: LookColors, compact: Boolean = false) {
     val levels = currentModel(chat)?.efforts ?: emptyList()
     if (levels.isEmpty()) return
     var open by remember { mutableStateOf(false) }
     Box {
-        Pill(chat.effort.ifEmpty { "Effort" }, colors, icon = Icons.Filled.Speed, onClick = { open = true })
+        ChatChip(chat.effort.ifEmpty { "Effort" }, colors, compact, icon = Icons.Filled.Speed, onClick = { open = true })
         NtMenu(open, { open = false }, c(colors.dim)) {
             levels.forEachIndexed { i, lv ->
                 if (i > 0) MenuDivider(c(colors.dim))
@@ -1059,7 +1099,7 @@ private fun EffortChip(chat: ChatSession, colors: LookColors) {
 }
 
 @Composable
-private fun ContextChip(chat: ChatSession, colors: LookColors) {
+private fun ContextChip(chat: ChatSession, colors: LookColors, compact: Boolean = false) {
     val ctxInfo = chat.context ?: return
     var open by remember { mutableStateOf(false) }
     val tint = when {
@@ -1067,7 +1107,7 @@ private fun ContextChip(chat: ChatSession, colors: LookColors) {
         ctxInfo.percent >= 70 -> Color(LookColors.CLAUDE_ORANGE)
         else -> null
     }
-    Pill("${ctxInfo.percent} %", colors, icon = Icons.Filled.DataUsage, tint = tint, onClick = { open = true; chat.requestContext() })
+    ChatChip("${ctxInfo.percent} %", colors, compact, icon = Icons.Filled.DataUsage, tint = tint, onClick = { open = true; chat.requestContext() })
     if (open) {
         val info = chat.context ?: ctxInfo
         AlertDialog(

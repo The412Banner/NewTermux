@@ -236,7 +236,11 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
     private int mTitleFitWidth = -1;
     /** Tabs need at least this much width (dp) beside the buttons, else the status line uses two lines. */
     private static final int STATUS_TABS_MIN_DP = 124;
-    private boolean mSystemBarsHidden = false;
+    /** 0 = system bars shown, 1 = status bar hidden (landscape setting), 2 = all hidden (dual-screen deck). */
+    private int mSystemBarsState = 0;
+    /** Landscape Standard layout: session tabs sit in the top bar and the preview row is hidden. */
+    private boolean mTopTabsMode = false;
+    private LinearLayout mTopTabsContainer;
     // Toolbar button layout params saved while the buttons live in the status line
     private final java.util.Map<Integer, ViewGroup.LayoutParams> mToolbarButtonParams = new java.util.HashMap<>();
     private static final int REQUEST_RECORD_AUDIO = 201;
@@ -547,7 +551,7 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
         setVisible(R.id.btn_packages_menu, NewTermuxSettings.isShowPackagesButton(this));
         setVisible(R.id.btn_clear_terminal, NewTermuxSettings.isShowClearButton(this));
         // Hide/show the whole scroll container (chip group lives inside it)
-        setVisible(R.id.session_tabs_scroll, NewTermuxSettings.isSessionTabsEnabled(this));
+        setVisible(R.id.session_tabs_scroll, !mTopTabsMode && NewTermuxSettings.isSessionTabsEnabled(this));
         // Autocorrect initial enabled state
         if (mAutoCorrectHandler != null)
             mAutoCorrectHandler.setEnabled(NewTermuxSettings.isAutocorrectEnabled(this));
@@ -988,6 +992,7 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
 
         // Status line (alternative layout, see applyLayoutMode())
         mStatusTabsContainer = findViewById(R.id.status_tabs_container);
+        mTopTabsContainer = findViewById(R.id.top_tabs_container);
         View btnStatusDrawer = findViewById(R.id.status_btn_drawer);
         if (btnStatusDrawer != null) {
             btnStatusDrawer.setOnClickListener(v -> toggleDrawer(Gravity.START));
@@ -1107,12 +1112,20 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
         DeckBridge.notifyChanged();
     }
 
-    /** Fill the status line with one text tab per session ("1:name"); the current one is highlighted. */
+    /** Text tabs for the status line and, in landscape, the top bar (see applyTopTabs). */
     private void updateStatusLineTabs(java.util.List<com.termux.shared.termux.shell.command.runner.terminal.TermuxSession> sessions,
                                       TerminalSession currentSession) {
-        if (mStatusTabsContainer == null) return;
+        fillTextTabs(mStatusTabsContainer, sessions, currentSession);
+        fillTextTabs(mTopTabsContainer, sessions, currentSession);
+    }
 
-        mStatusTabsContainer.removeAllViews();
+    /** One text tab per session ("1:name") and chat; the current one is highlighted. */
+    private void fillTextTabs(LinearLayout container,
+                              java.util.List<com.termux.shared.termux.shell.command.runner.terminal.TermuxSession> sessions,
+                              TerminalSession currentSession) {
+        if (container == null) return;
+
+        container.removeAllViews();
         float density = getResources().getDisplayMetrics().density;
         int accent = NewTermuxTheme.getAccentColor(this);
         boolean chips = com.newtermux.look.LookSettings.tabChips(this);
@@ -1156,7 +1169,7 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
                 return true;
             });
 
-            mStatusTabsContainer.addView(tab);
+            container.addView(tab);
             if (active) activeTab = tab;
         }
 
@@ -1183,15 +1196,15 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
                     mModernHost.showChatMenu(v, chat);
                     return true;
                 });
-                mStatusTabsContainer.addView(tab);
+                container.addView(tab);
                 if (active) activeTab = tab;
             }
         }
 
         // Keep the current tab in view when there are more tabs than fit
-        if (activeTab != null && mStatusTabsContainer.getParent() instanceof android.widget.HorizontalScrollView) {
+        if (activeTab != null && container.getParent() instanceof android.widget.HorizontalScrollView) {
             final View tabToShow = activeTab;
-            final android.widget.HorizontalScrollView scroll = (android.widget.HorizontalScrollView) mStatusTabsContainer.getParent();
+            final android.widget.HorizontalScrollView scroll = (android.widget.HorizontalScrollView) container.getParent();
             scroll.post(() -> scroll.smoothScrollTo(Math.max(0, tabToShow.getLeft() - tabToShow.getWidth()), 0));
         }
     }
@@ -1316,20 +1329,50 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
         if (statusLine != null) statusLine.setVisibility(mStatusLineMode && !deck ? View.VISIBLE : View.GONE);
         // Dual screen with the deck closed: offer a button to put it back on the second screen
         setVisible(R.id.status_btn_deck, dual && !deck);
-        setSystemBarsHidden(deck);
+        applyTopTabs(landscape);
+        setSystemBarsState(deck ? 2 : landscape && NewTermuxSettings.isHideStatusBarLandscape(this) ? 1 : 0);
         updateOverlayOffset();
     }
 
-    private void setSystemBarsHidden(boolean hidden) {
-        if (hidden == mSystemBarsHidden) return;
+    private void setSystemBarsState(int state) {
+        if (state == mSystemBarsState) return;
         WindowInsetsControllerCompat controller = WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView());
-        if (hidden) {
-            controller.setSystemBarsBehavior(WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+        controller.setSystemBarsBehavior(WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+        if (state == 2) {
             controller.hide(WindowInsetsCompat.Type.systemBars());
         } else {
-            controller.show(WindowInsetsCompat.Type.systemBars());
+            controller.show(WindowInsetsCompat.Type.navigationBars());
+            if (state == 1) controller.hide(WindowInsetsCompat.Type.statusBars());
+            else if (mProperties == null || !mProperties.isUsingFullScreen()) controller.show(WindowInsetsCompat.Type.statusBars());
         }
-        mSystemBarsHidden = hidden;
+        mSystemBarsState = state;
+    }
+
+    /**
+     * Landscape with the Standard layout: the session tabs move into the top bar's free middle and
+     * the preview row (80dp) goes away, so the terminal and chat keep the height. Follows the
+     * "Show Session Tabs" setting.
+     */
+    private void applyTopTabs(boolean landscape) {
+        View scroll = findViewById(R.id.top_tabs_scroll);
+        View titleBox = findViewById(R.id.app_title_box);
+        if (scroll == null || titleBox == null) return;
+        boolean on = landscape && !mStatusLineMode && NewTermuxSettings.isSessionTabsEnabled(this);
+        if (on != mTopTabsMode) {
+            mTopTabsMode = on;
+            scroll.setVisibility(on ? View.VISIBLE : View.GONE);
+            LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) titleBox.getLayoutParams();
+            lp.width = on ? ViewGroup.LayoutParams.WRAP_CONTENT : 0;
+            lp.weight = on ? 0f : 1f;
+            titleBox.setLayoutParams(lp);
+            if (on) {
+                setVisible(R.id.tv_app_title, true);
+                setVisible(R.id.iv_app_logo, false);
+            }
+            mTitleFitWidth = -1;
+            updateSessionTabs();
+        }
+        setVisible(R.id.session_tabs_scroll, !on && NewTermuxSettings.isSessionTabsEnabled(this));
     }
 
     /** Keep the update pill just below the header, or at the top when the header is hidden. */
@@ -1458,7 +1501,7 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
         View box = findViewById(R.id.app_title_box);
         TextView title = findViewById(R.id.tv_app_title);
         View logo = findViewById(R.id.iv_app_logo);
-        if (box == null || title == null || logo == null || box.getWidth() == mTitleFitWidth) return;
+        if (mTopTabsMode || box == null || title == null || logo == null || box.getWidth() == mTitleFitWidth) return;
         int room = box.getWidth();
         mTitleFitWidth = room;
         boolean fits = title.getPaint().measureText(title.getText().toString()) <= room;
