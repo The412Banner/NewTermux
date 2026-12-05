@@ -1,5 +1,15 @@
 # NewTermux Progress Log
 
+## 2026-12-05 — Batch 2 + Set up Claude + full device test round (feature/new-look, device-proven)
+- User (03:3x EST): "run the tests yourself using root, finish everything you just mentioned … hand me finished working installed app".
+- Built dd9fb89: long-press Copy/Share/Select text; permission question inside its tool card; held cross-session messages (set_peer_delivery / peer_message_hold / decide_held_peer_message, formats read from Claude Code 2.1.337); chat names from the first message; Start model / Start effort / Chat button settings; toolbar chat button + "Set up Claude" (installs proot-distro Ubuntu if needed + Claude Code via the official install.sh, then sign-in).
+- Setup script proven 03:50 EST in a throwaway container (`NT_DISTRO=nt-setup-test NT_NO_LOGIN=1`): Ubuntu + Claude Code 2.1.337 installed, exit 0; container removed afterwards. Sign-in step not run (would touch the real Ubuntu).
+- Device tests (me driving the Pocket FIT with input/uiautomator/screencap, test chat on Haiku): Settings rows, Start model, + long-press → New chat, auto name, "/" list + filter + /context, live model switch (set_model → claude-sonnet-5-5 and back), live effort switch, Stop, Ask first, in-card permission Deny/Allow/Always, AskUserQuestion card, plan Approve, held message Deliver, long-press Copy/Share/Select, saved-picture Saved → delete → Save → Saved, offline queue with real airplane mode (held while offline, sent 2 s after the network came back) — all pass.
+- Bugs found and fixed in ad9270f: chat button missing in the status-line bar; notification tap hit Android's auto bundle (own group per chat now); list did not follow a question that appears inside a card; mode chip ignored status frames; delivered peer message showed the raw envelope.
+- ad9270f (CI 47504386880 green) installed 04:33 EST; all five fixes retested on the device — pass.
+- ChaliceChore PRs #24–#27 reviewed read-only (merge cleanly onto the new look; #24/#25 fine, #26 needs a templates-file fix, #27 needs rework — details in notes). Nothing posted.
+- My slips: a Back key with no keyboard open closed NewTermux and Discord came to the front (no taps there, reopened at once); helper reused a stale screen dump once (fixed).
+
 ## 2026-12-05 — Chat: offline queue (feature/new-look, building)
 - Device: menu outline/dividers (ff57874) user-proven 03:0x EST ("better it worked").
 - Why: user asked for offline use. Claude itself needs Anthropic's servers; a local model is possible later (llama-server and Ollama speak the Anthropic Messages API) but was only offered. User picked option 1: queue messages while offline.
