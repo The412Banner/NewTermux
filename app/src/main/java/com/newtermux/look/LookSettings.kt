@@ -59,7 +59,7 @@ object LookSettings {
     @JvmStatic fun roundedKeys(ctx: Context): Boolean = prefs(ctx).getBoolean(KEY_KEYS, false)
     @JvmStatic fun tabChips(ctx: Context): Boolean = prefs(ctx).getBoolean(KEY_TABS, false)
     @JvmStatic fun shellCards(ctx: Context): Boolean = prefs(ctx).getBoolean(KEY_CARDS, false)
-    @JvmStatic fun cardsByDefault(ctx: Context): Boolean = prefs(ctx).getBoolean(KEY_CARDS_DEFAULT, true)
+    @JvmStatic fun cardsByDefault(ctx: Context): Boolean = prefs(ctx).getBoolean(KEY_CARDS_DEFAULT, false)
     @JvmStatic fun splitLandscape(ctx: Context): Boolean = prefs(ctx).getBoolean(KEY_SPLIT, true)
     @JvmStatic fun claudeCommandSetting(ctx: Context): String = prefs(ctx).getString(KEY_CLAUDE_CMD, "") ?: ""
     @JvmStatic fun chatMode(ctx: Context): String = prefs(ctx).getString(KEY_CHAT_MODE, "bypassPermissions") ?: "bypassPermissions"

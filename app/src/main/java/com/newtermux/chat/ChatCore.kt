@@ -429,7 +429,10 @@ class ChatSession(val id: String, val dir: File, private val app: Context) {
                     }
                     model = o.optString("model", model)
                     val pm = o.optString("permissionMode")
-                    if (pm.isNotEmpty()) mode = pm
+                    if (pm.isNotEmpty() && pm != mode) {
+                        mode = pm
+                        saveMeta()
+                    }
                 }
                 "thinking_tokens" -> if (live) thinking = true
                 "compact_boundary" -> items.add(NoteItem("n${counter++}", "Conversation compacted", false))
@@ -447,6 +450,14 @@ class ChatSession(val id: String, val dir: File, private val app: Context) {
                 } else if (o.optBoolean("is_error") || (sub.isNotEmpty() && sub != "success")) {
                     val msg = o.optString("result").ifEmpty { sub }
                     items.add(NoteItem("n${counter++}", msg, true))
+                }
+            }
+            "control_response" -> {
+                // Reply to set_permission_mode carries the new mode.
+                val pm = o.optJSONObject("response")?.optJSONObject("response")?.optString("mode").orEmpty()
+                if (pm.isNotEmpty() && pm != mode) {
+                    mode = pm
+                    saveMeta()
                 }
             }
             "control_request" -> {
