@@ -43,6 +43,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -53,6 +54,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -69,6 +71,9 @@ import com.newtermux.modern.ModernHost
 import com.newtermux.modern.SegToggle
 import com.newtermux.modern.SmallButton
 import com.newtermux.modern.StickToBottom
+import com.newtermux.modern.TextScale
+import com.newtermux.modern.pinchZoom
+import com.newtermux.look.LookSettings
 import com.newtermux.modern.c
 import com.termux.shared.termux.TermuxConstants
 import com.termux.terminal.ShellIntegration
@@ -139,8 +144,16 @@ fun CardsScreen(session: TerminalSession, colors: LookColors, host: ModernHost, 
         // ---- cards
         val listState = rememberLazyListState()
         StickToBottom(listState, si.version, running.size, session.mHandle)
+        val scaleCtx = LocalContext.current
+        var textScale by remember { mutableFloatStateOf(LookSettings.textScale(scaleCtx, LookSettings.KEY_CARDS_TEXT_SCALE)) }
+        Box(
+            Modifier.weight(1f).fillMaxWidth().pinchZoom(
+                { z -> textScale = (textScale * z).coerceIn(0.7f, 2.2f) },
+                { LookSettings.setFloat(scaleCtx, LookSettings.KEY_CARDS_TEXT_SCALE, textScale) },
+            ),
+        ) { TextScale(textScale) {
         LazyColumn(
-            Modifier.weight(1f).fillMaxWidth(),
+            Modifier.fillMaxSize(),
             state = listState,
             contentPadding = PaddingValues(10.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -161,6 +174,7 @@ fun CardsScreen(session: TerminalSession, colors: LookColors, host: ModernHost, 
                 }
             }
         }
+        } }
 
         Composer(session, si, blocks, current, colors)
     }

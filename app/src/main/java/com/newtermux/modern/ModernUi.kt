@@ -12,7 +12,15 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -58,6 +66,37 @@ fun StickToBottom(listState: LazyListState, vararg keys: Any?) {
             .distinctUntilChanged()
             .collect { if (stick) scrollToEnd(listState) }
     }
+}
+
+/**
+ * Two-finger pinch reports zoom steps; one-finger touches pass through untouched, so lists still
+ * scroll. Events are looked at before the children see them and are consumed only while pinching.
+ */
+fun Modifier.pinchZoom(onZoom: (Float) -> Unit, onEnd: () -> Unit): Modifier = pointerInput(Unit) {
+    awaitEachGesture {
+        awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+        var zoomed = false
+        while (true) {
+            val event = awaitPointerEvent(PointerEventPass.Initial)
+            if (event.changes.count { it.pressed } >= 2) {
+                val z = event.calculateZoom()
+                if (z != 1f) {
+                    onZoom(z)
+                    zoomed = true
+                }
+                event.changes.forEach { it.consume() }
+            }
+            if (event.changes.none { it.pressed }) break
+        }
+        if (zoomed) onEnd()
+    }
+}
+
+/** Scales all sp text inside by [scale] (layout sizes in dp stay the same). */
+@Composable
+fun TextScale(scale: Float, content: @Composable () -> Unit) {
+    val d = LocalDensity.current
+    CompositionLocalProvider(LocalDensity provides Density(d.density, d.fontScale * scale)) { content() }
 }
 
 suspend fun scrollToEnd(state: LazyListState) {

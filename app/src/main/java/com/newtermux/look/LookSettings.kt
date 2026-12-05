@@ -25,6 +25,8 @@ object LookSettings {
     const val KEY_CLAUDE_CMD = "claude_command"
     const val KEY_CHAT_MODE = "chat_mode"
     const val KEY_CHAT_DIR = "chat_dir"
+    const val KEY_CHAT_TEXT_SCALE = "chat_text_scale"
+    const val KEY_CARDS_TEXT_SCALE = "cards_text_scale"
 
     const val FONT_DEFAULT = "default"
     const val FONT_SYSTEM = "system"
@@ -63,6 +65,7 @@ object LookSettings {
     @JvmStatic fun splitLandscape(ctx: Context): Boolean = prefs(ctx).getBoolean(KEY_SPLIT, true)
     @JvmStatic fun claudeCommandSetting(ctx: Context): String = prefs(ctx).getString(KEY_CLAUDE_CMD, "") ?: ""
     @JvmStatic fun chatMode(ctx: Context): String = prefs(ctx).getString(KEY_CHAT_MODE, "bypassPermissions") ?: "bypassPermissions"
+    @JvmStatic fun textScale(ctx: Context, key: String): Float = prefs(ctx).getFloat(key, 1f)
     @JvmStatic fun chatDirSetting(ctx: Context): String = prefs(ctx).getString(KEY_CHAT_DIR, "") ?: ""
 
     @JvmStatic fun setString(ctx: Context, key: String, value: String) = prefs(ctx).edit().putString(key, value).apply()

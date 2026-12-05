@@ -64,6 +64,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.rememberCoroutineScope
@@ -97,6 +98,8 @@ import com.newtermux.modern.Pill
 import com.newtermux.modern.SegToggle
 import com.newtermux.modern.SmallButton
 import com.newtermux.modern.StickToBottom
+import com.newtermux.modern.TextScale
+import com.newtermux.modern.pinchZoom
 import com.newtermux.modern.c
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -143,8 +146,16 @@ fun ChatScreen(chat: ChatSession, colors: LookColors, host: ModernHost) {
         val listState = rememberLazyListState()
         val lastLen = (chat.items.lastOrNull() as? TextItem)?.text?.length ?: 0
         StickToBottom(listState, chat.items.size, lastLen, chat.busy, chat.loaded)
+        val scaleCtx = LocalContext.current
+        var textScale by remember { mutableFloatStateOf(LookSettings.textScale(scaleCtx, LookSettings.KEY_CHAT_TEXT_SCALE)) }
+        Box(
+            Modifier.weight(1f).fillMaxWidth().pinchZoom(
+                { z -> textScale = (textScale * z).coerceIn(0.7f, 2.2f) },
+                { LookSettings.setFloat(scaleCtx, LookSettings.KEY_CHAT_TEXT_SCALE, textScale) },
+            ),
+        ) { TextScale(textScale) {
         LazyColumn(
-            Modifier.weight(1f).fillMaxWidth(),
+            Modifier.fillMaxSize(),
             state = listState,
             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -170,6 +181,7 @@ fun ChatScreen(chat: ChatSession, colors: LookColors, host: ModernHost) {
             }
             if (chat.busy) item(key = "working") { WorkingRow(chat, colors) }
         }
+        } }
 
         // ---- composer
         Composer(chat, colors)
