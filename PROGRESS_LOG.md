@@ -32,6 +32,15 @@
   tint hides custom backgrounds), tabs all "Shell" (no title through tmux).
 - Fix ec11a918: keys via MaterialButton corner radius + fill; tab label from the foreground process / title /
   folder. CI 47477263911 GREEN; APK staged /sdcard/Download/NewTermux-new-look-ec11a918.apk sha 98957f80….
+- 23:17 EST INSTALLED ec11a918; 23:21 keys rounded + tab labels claude/claude/~ DEVICE-PROVEN (screenshot).
+- 23:22 EST SHELL CARDS CRASH LOOP (3x, app would not open; user turned cards off from the Elite):
+  IllegalStateException "Horizontally scrollable component was measured with an infinity maximum width".
+  Root cause = nt_content_row LinearLayout (weighted 0dp children, default baselineAligned=true) measures
+  children with UNSPECIFIED width; the Compose overlay then had infinite width. Fix c208412:
+  baselineAligned="false" + crash guard (crash while overlay shown / in new-look code -> shell cards off,
+  toast next start).
+- Lessons learned: ComposeView inside a weighted LinearLayout needs baselineAligned=false; new full-screen
+  overlays ship with a crash guard.
 - Resume: install needs the user's yes. After install: Settings > New look (Use new look / Shell cards /
   Claude chat), long-press + for a new chat. Check logcat for FATAL (com.termux) after each step.
 
