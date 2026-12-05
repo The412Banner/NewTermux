@@ -1,10 +1,10 @@
 # NewTermux Progress Log
 
-## 2026-12-05 — Chat: model / effort / context chips, "/" commands, notifications (feature/new-look, building)
+## 2026-12-05 — Chat: model / effort / context chips, "/" commands, notifications (feature/new-look, CI green)
 - Why: user asked for a model chip like the Bypass chip plus other useful chat controls; picked items 1–5 ("do it").
 - Checked live first (Claude Code 2.1.337, throwaway stream-json runs): set_model works mid-chat ("default" → claude-opus-5-5), initialize lists 14 models with effort levels and 69 slash commands, apply_flag_settings {effortLevel} changes effort for the session only (~/.claude/settings.json untouched), get_context_usage gives used/max/percent + categories, `/effort` and `/context` typed as messages work (cost 0), `--effort` flag exists.
 - Built bd5c54f: model chip (live switch, kept per chat, older models under "More"), effort chip (levels of the current model), context chip (% full, breakdown, Compact now), "/" button + matching commands while typing, notifications when Claude finishes / stops / needs an answer while NewTermux is in the background (tap opens the chat; Settings › New look › Chat notifications).
-- CI: running. Device test: not yet.
+- CI: bd5c54f failed to compile (my functions setModel/setEffort clashed with the property setters) → renamed in 67f86de; run 47494392312: apt-android-7 hit a Maven Central 429 rate limit, rerun → both green. APK NewTermux-new-look-67f86deb.apk staged (sha 5d7b809f…, CI = host = device). Device test: not yet.
 
 ## 2026-12-05 — Chat image viewer: Saved state (feature/new-look, device-proven)
 - Why: user — the Save button should read Saved when that picture is already in Pictures/NewTermux and still there.
