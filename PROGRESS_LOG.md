@@ -1,5 +1,11 @@
 # NewTermux Progress Log
 
+## 2026-12-05 — Merged: bars + chat tables fit, landscape height (main)
+- User 17:5x EST: "merge it". Backup refs/backup/20261205/main-before-toolbar-fit = ec1ab94. main fast-forwarded to feature/toolbar-fit (d4ba9ec bars/tables + 4018b613 landscape + log commits); app code == the tested build 4018b613 (git diff 4018b613..HEAD outside PROGRESS_LOG is empty).
+- Device-proven on the Red Magic 12 Pro (user screenshots): top bar icons + name (upright + sideways), status line on two lines (upright), landscape (no status bar, tabs in the top bar, no preview row, chat full height with the header words, extra keys under the terminal only). No crashes in logcat after either install.
+- Not tested on a device: chat tables fitting the width, long-press button names, status line single-line mode (wide screens), landscape with the keyboard open, the header-word pickers, upright after the landscape build, other devices (FIT/Elite/Duo).
+- Not released (2.1.0 stays Latest). Branch feature/toolbar-fit kept (delete = user word).
+
 ## 2026-12-05 — Landscape gives the terminal and chat the height (feature/toolbar-fit, building)
 - Why: user (17:1x EST) "landscape having sessions basically all cutoff, can't read anything". Measured on the Red Magic landscape screenshot: 440dp = status bar 45 + top bar 48 + preview row 81 + terminal/chat 186 + extra keys 80 (under both panes); the chat had ~14dp for messages.
 - Mockups (Download/NewTermux-mockups/4-landscape-ideas.png, 5-landscape-chat-typing-area.png); user: steps 1+2+3 + "add step 4"; 3a (recommended) used since no other pick.
