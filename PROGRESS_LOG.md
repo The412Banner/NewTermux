@@ -1,5 +1,11 @@
 # NewTermux Progress Log
 
+## 2026-12-05 — Menus: thin outline + hairline dividers (feature/new-look, CI green)
+- Device test of 67f86de (installed 02:45 EST): 02:46 screenshots — chips Bypass · Opus 5.5 · xhigh · 24 %, model menu, effort menu and context dialog all work. Not yet tested: "/" list, notifications, a live model/effort switch.
+- User: menus need a thin outline and thinner dividers between options.
+- Built ff57874: shared NtMenu (rounded corners, 1 dp outline) + MenuDivider (0.5 dp hairline) for the chat ⋮, mode, model and effort menus and the settings choice menus; the mode menu also ticks the current mode.
+- CI: run 47495871779 green. APK NewTermux-new-look-ff578744.apk staged (sha 215d9b71…, CI = host = device). Device test: not yet.
+
 ## 2026-12-05 — Chat: model / effort / context chips, "/" commands, notifications (feature/new-look, CI green)
 - Why: user asked for a model chip like the Bypass chip plus other useful chat controls; picked items 1–5 ("do it").
 - Checked live first (Claude Code 2.1.337, throwaway stream-json runs): set_model works mid-chat ("default" → claude-opus-5-5), initialize lists 14 models with effort levels and 69 slash commands, apply_flag_settings {effortLevel} changes effort for the session only (~/.claude/settings.json untouched), get_context_usage gives used/max/percent + categories, `/effort` and `/context` typed as messages work (cost 0), `--effort` flag exists.
