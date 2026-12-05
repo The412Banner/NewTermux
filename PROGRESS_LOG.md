@@ -1,5 +1,11 @@
 # NewTermux Progress Log
 
+## 2026-12-05 — Landscape gives the terminal and chat the height (feature/toolbar-fit, building)
+- Why: user (17:1x EST) "landscape having sessions basically all cutoff, can't read anything". Measured on the Red Magic landscape screenshot: 440dp = status bar 45 + top bar 48 + preview row 81 + terminal/chat 186 + extra keys 80 (under both panes); the chat had ~14dp for messages.
+- Mockups (Download/NewTermux-mockups/4-landscape-ideas.png, 5-landscape-chat-typing-area.png); user: steps 1+2+3 + "add step 4"; 3a (recommended) used since no other pick.
+- Built 4018b613: (1) landscape Standard: tabs in the top bar's free middle (top_tabs_scroll, filled with the status line tab code), preview row hidden, follows Show Session Tabs; (2) extra keys ViewPager moved into nt_terminal_column (DrawerLayout full height) → keys only under the terminal in the split; (3) landscape chat: model · effort · context · mode as tappable words in the header line (ChatChip compact), pill row hidden; (4) Settings › Landscape › Hide Status Bar (default on), setSystemBarsState 0/1/2 (fullscreen property respected).
+- CI: run 47577556945 (headSha 4018b613). Device test: not yet. Watch: keyboard in landscape with the status bar hidden (TermuxActivityRootView margin), extra keys text-input page, drawers now reach over the keys row.
+
 ## 2026-12-05 — Bars and chat tables fit narrow screens (feature/toolbar-fit, building)
 - Why: user screenshots (Red Magic 12 Pro, 2.1.0, display 442 dpi = 440dp wide): Standard layout name wrapped "NewT/ermu/X" and clipped; Status line hid the session tabs and pushed the keyboard button off screen; a 4-column chat table hid its first column behind a sideways scroll. Cause: 2.1.0 added the chat button (8 buttons ~420dp); status_buttons wrap_content took the whole line; TableView widths = longest cell × 8dp.
 - User picked from mockups (no "More" menu): idea 1 (icons only in the top bar) + idea 4 (status line on two lines) + tables fit the width.
