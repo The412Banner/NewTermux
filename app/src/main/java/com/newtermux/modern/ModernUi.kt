@@ -22,7 +22,12 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -54,9 +59,10 @@ fun c(argb: Int) = Color(argb)
  * changes (the soft keyboard opening shrinks the list). Scrolling up releases it.
  */
 @Composable
-fun StickToBottom(listState: LazyListState, vararg keys: Any?) {
-    // Starts pinned: a screen that is (re)opened shows the newest item.
-    var stick by remember { mutableStateOf(true) }
+fun StickToBottom(listState: LazyListState, stickState: MutableState<Boolean>, vararg keys: Any?) {
+    // Pinned = follow the newest item. Kept outside the screen (ListMemories), so a chat that was
+    // at the bottom comes back at the bottom and one that was scrolled up keeps its place.
+    var stick by stickState
     LaunchedEffect(listState) {
         // Only a real scroll (in progress -> stopped) decides; the first "not scrolling" value
         // arrives while a freshly built list still sits at the top and must not unpin it.
@@ -103,6 +109,28 @@ fun Modifier.pinchZoom(onZoom: (Float) -> Unit, onEnd: () -> Unit): Modifier = p
 fun TextScale(scale: Float, content: @Composable () -> Unit) {
     val d = LocalDensity.current
     CompositionLocalProvider(LocalDensity provides Density(d.density, d.fontScale * scale)) { content() }
+}
+
+/** Scroll position and "pinned to the bottom" flag of one chat / shell session, kept while away. */
+class ListMemory {
+    val state = LazyListState()
+    val stick = mutableStateOf(true)
+}
+
+object ListMemories {
+    private val map = HashMap<String, ListMemory>()
+    fun get(key: String): ListMemory = map.getOrPut(key) { ListMemory() }
+}
+
+/** Round "jump to the newest" button shown while the list is scrolled up. */
+@Composable
+fun BoxScope.JumpToBottom(colors: LookColors, onClick: () -> Unit) {
+    Box(
+        Modifier.align(Alignment.BottomEnd).padding(end = 14.dp, bottom = 14.dp).size(44.dp)
+            .clip(CircleShape).background(c(colors.panel2)).border(1.dp, c(colors.line), CircleShape)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) { Icon(Icons.Filled.KeyboardArrowDown, "Jump to newest", tint = c(colors.fg), modifier = Modifier.size(26.dp)) }
 }
 
 suspend fun scrollToEnd(state: LazyListState) {

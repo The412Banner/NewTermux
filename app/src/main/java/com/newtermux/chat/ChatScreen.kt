@@ -97,6 +97,7 @@ import com.newtermux.modern.ModernHost
 import com.newtermux.modern.Pill
 import com.newtermux.modern.SegToggle
 import com.newtermux.modern.SmallButton
+import com.newtermux.modern.JumpToBottom
 import com.newtermux.modern.StickToBottom
 import com.newtermux.modern.TextScale
 import com.newtermux.modern.pinchZoom
@@ -143,9 +144,11 @@ fun ChatScreen(chat: ChatSession, colors: LookColors, host: ModernHost) {
         Box(Modifier.fillMaxWidth().height(1.dp).background(c(colors.line)))
 
         // ---- messages
-        val listState = rememberLazyListState()
+        val mem = remember(chat.id) { com.newtermux.modern.ListMemories.get("chat:" + chat.id) }
+        val listState = mem.state
+        val jumpScope = rememberCoroutineScope()
         val lastLen = (chat.items.lastOrNull() as? TextItem)?.text?.length ?: 0
-        StickToBottom(listState, chat.items.size, lastLen, chat.busy, chat.loaded)
+        StickToBottom(listState, mem.stick, chat.items.size, lastLen, chat.busy, chat.loaded)
         val scaleCtx = LocalContext.current
         var textScale by remember { mutableFloatStateOf(LookSettings.textScale(scaleCtx, LookSettings.KEY_CHAT_TEXT_SCALE)) }
         Box(
@@ -181,7 +184,12 @@ fun ChatScreen(chat: ChatSession, colors: LookColors, host: ModernHost) {
             }
             if (chat.busy) item(key = "working") { WorkingRow(chat, colors) }
         }
-        } }
+        }
+        if (!mem.stick.value) JumpToBottom(colors) {
+            mem.stick.value = true
+            jumpScope.launch { com.newtermux.modern.scrollToEnd(listState) }
+        }
+        }
 
         // ---- composer
         Composer(chat, colors)

@@ -70,6 +70,7 @@ import com.newtermux.modern.Mono
 import com.newtermux.modern.ModernHost
 import com.newtermux.modern.SegToggle
 import com.newtermux.modern.SmallButton
+import com.newtermux.modern.JumpToBottom
 import com.newtermux.modern.StickToBottom
 import com.newtermux.modern.TextScale
 import com.newtermux.modern.pinchZoom
@@ -79,6 +80,7 @@ import com.termux.shared.termux.TermuxConstants
 import com.termux.terminal.ShellIntegration
 import com.termux.terminal.TerminalSession
 import java.text.SimpleDateFormat
+import kotlinx.coroutines.launch
 import java.util.Date
 import java.util.Locale
 
@@ -142,8 +144,10 @@ fun CardsScreen(session: TerminalSession, colors: LookColors, host: ModernHost, 
         Box(Modifier.fillMaxWidth().height(1.dp).background(c(colors.line)))
 
         // ---- cards
-        val listState = rememberLazyListState()
-        StickToBottom(listState, si.version, running.size, session.mHandle)
+        val mem = remember(session.mHandle) { com.newtermux.modern.ListMemories.get("cards:" + session.mHandle) }
+        val listState = mem.state
+        val jumpScope = androidx.compose.runtime.rememberCoroutineScope()
+        StickToBottom(listState, mem.stick, si.version, running.size, session.mHandle)
         val scaleCtx = LocalContext.current
         var textScale by remember { mutableFloatStateOf(LookSettings.textScale(scaleCtx, LookSettings.KEY_CARDS_TEXT_SCALE)) }
         Box(
@@ -174,7 +178,12 @@ fun CardsScreen(session: TerminalSession, colors: LookColors, host: ModernHost, 
                 }
             }
         }
-        } }
+        }
+        if (!mem.stick.value) JumpToBottom(colors) {
+            mem.stick.value = true
+            jumpScope.launch { com.newtermux.modern.scrollToEnd(listState) }
+        }
+        }
 
         Composer(session, si, blocks, current, colors)
     }
