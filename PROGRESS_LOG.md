@@ -1,5 +1,11 @@
 # NewTermux Progress Log
 
+## 2026-12-05 — Chat: model / effort / context chips, "/" commands, notifications (feature/new-look, building)
+- Why: user asked for a model chip like the Bypass chip plus other useful chat controls; picked items 1–5 ("do it").
+- Checked live first (Claude Code 2.1.337, throwaway stream-json runs): set_model works mid-chat ("default" → claude-opus-5-5), initialize lists 14 models with effort levels and 69 slash commands, apply_flag_settings {effortLevel} changes effort for the session only (~/.claude/settings.json untouched), get_context_usage gives used/max/percent + categories, `/effort` and `/context` typed as messages work (cost 0), `--effort` flag exists.
+- Built bd5c54f: model chip (live switch, kept per chat, older models under "More"), effort chip (levels of the current model), context chip (% full, breakdown, Compact now), "/" button + matching commands while typing, notifications when Claude finishes / stops / needs an answer while NewTermux is in the background (tap opens the chat; Settings › New look › Chat notifications).
+- CI: running. Device test: not yet.
+
 ## 2026-12-05 — Chat image viewer: Saved state (feature/new-look, device-proven)
 - Why: user — the Save button should read Saved when that picture is already in Pictures/NewTermux and still there.
 - Built 3693b16: content hash (SHA-256) → saved name + MediaStore uri in prefs `newtermux_saved_images`; check = file exists (folder readable) or MediaStore row exists; folder scan by size + hash also finds pictures saved with earlier builds; deleted file → Save again. Button: ✓ Saved (green), tap shows where it is.
