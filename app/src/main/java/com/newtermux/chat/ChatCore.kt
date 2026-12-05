@@ -105,6 +105,15 @@ class QuestionItem(override val key: String, val input: JSONObject, val gen: Int
 
 class NoteItem(override val key: String, val text: String, val isError: Boolean) : ChatItem()
 
+/** A model Claude Code offers (from its initialize reply). */
+class ModelInfo(val value: String, val display: String, val description: String, val resolved: String, val efforts: List<String>)
+
+/** A slash command Claude Code accepts in chats. */
+class CommandInfo(val name: String, val description: String, val hint: String)
+
+/** How full the conversation is (from get_context_usage). */
+class ContextInfo(val used: Int, val max: Int, val percent: Int, val parts: List<Pair<String, Int>>, val autoAt: Int)
+
 // ---------------------------------------------------------------------------------- session
 
 /**
@@ -116,7 +125,15 @@ class ChatSession(val id: String, val dir: File, private val app: Context) {
     var name by mutableStateOf("Claude")
     var cwd by mutableStateOf("/root")
     var mode by mutableStateOf("default")
+    /** Model in use, as Claude reports it (e.g. claude-opus-5-5). */
     var model by mutableStateOf("")
+    /** Model picked in the app ("" = Claude's default); passed with --model and set live. */
+    var modelChoice by mutableStateOf("")
+    /** Effort in use, as Claude reports it. */
+    var effort by mutableStateOf("")
+    /** Effort picked in the app ("" = Claude's default); passed with --effort and set live. */
+    var effortChoice = ""
+    var context by mutableStateOf<ContextInfo?>(null)
     var created = System.currentTimeMillis()
     var claudeSessionId: String? = null
         private set
@@ -155,6 +172,9 @@ class ChatSession(val id: String, val dir: File, private val app: Context) {
             name = o.optString("name", name)
             cwd = o.optString("cwd", cwd)
             mode = o.optString("mode", mode)
+            modelChoice = o.optString("model", "")
+            effortChoice = o.optString("effort", "")
+            if (effortChoice.isNotEmpty()) effort = effortChoice
             created = o.optLong("created", created)
             claudeSessionId = o.optString("sessionId").ifEmpty { null }
         }
@@ -164,6 +184,7 @@ class ChatSession(val id: String, val dir: File, private val app: Context) {
         val o = JSONObject()
             .put("name", name).put("cwd", cwd).put("mode", mode).put("created", created)
             .put("sessionId", claudeSessionId ?: "")
+            .put("model", modelChoice).put("effort", effortChoice)
         io.execute { runCatching { metaFile.writeText(o.toString()) } }
     }
 
@@ -196,7 +217,9 @@ class ChatSession(val id: String, val dir: File, private val app: Context) {
             .put("session_id", "")
             .toString()
         io.execute {
-            if (!isRunnerAlive()) startRunner(listOf(initializeLine(), line)) else append(line)
+            if (!isRunnerAlive()) {
+                startRunner(listOf(initializeLine(), control("get_settings", JSONObject()), control("get_context_usage", JSONObject()), line))
+            } else append(line)
         }
     }
 
@@ -214,6 +237,35 @@ class ChatSession(val id: String, val dir: File, private val app: Context) {
         saveMeta()
         if (running) appendAsync(control("set_permission_mode", JSONObject().put("mode", m)))
     }
+
+    /** Switches the model; live when Claude runs, else used at the next start. */
+    fun setModel(value: String) {
+        modelChoice = if (value == "default") "" else value
+        saveMeta()
+        if (running) {
+            appendAsync(control("set_model", JSONObject().put("model", value)))
+        } else {
+            ChatManager.models.firstOrNull { it.value == value }?.resolved?.takeIf { it.isNotEmpty() }?.let { model = it }
+        }
+    }
+
+    fun setEffort(level: String) {
+        effortChoice = level
+        effort = level
+        saveMeta()
+        if (running) appendAsync(control("apply_flag_settings", JSONObject().put("settings", JSONObject().put("effortLevel", level))))
+    }
+
+    /** Asks Claude how full the conversation is (answer updates [context]). */
+    fun requestContext() {
+        if (running) appendAsync(control("get_context_usage", JSONObject()))
+    }
+
+    private fun requestSettings() {
+        if (running) appendAsync(control("get_settings", JSONObject()))
+    }
+
+    fun compact() = send("/compact")
 
     fun answer(ask: AskItem, choice: String) {
         if (ask.answer != null) return
@@ -398,6 +450,10 @@ class ChatSession(val id: String, val dir: File, private val app: Context) {
             if (it is ToolItem && !it.done && !alive) it.done = true
         }
         loaded = true
+        if (alive) {
+            requestSettings()
+            requestContext()
+        }
     }
 
     private fun handle(o: JSONObject, live: Boolean) {
@@ -437,7 +493,10 @@ class ChatSession(val id: String, val dir: File, private val app: Context) {
                     }
                 }
                 "thinking_tokens" -> if (live) thinking = true
-                "compact_boundary" -> items.add(NoteItem("n${counter++}", "Conversation compacted", false))
+                "compact_boundary" -> {
+                    items.add(NoteItem("n${counter++}", "Conversation compacted", false))
+                    if (live) requestContext()
+                }
             }
             "stream_event" -> if (live) handleStream(o.optJSONObject("event") ?: return)
             "assistant" -> handleAssistant(o)
@@ -445,6 +504,8 @@ class ChatSession(val id: String, val dir: File, private val app: Context) {
             "result" -> {
                 busy = false
                 thinking = false
+                // Slash commands are not echoed back; their result means they arrived.
+                pendingUsers.filter { it.text.startsWith("/") }.forEach { it.pending = false; pendingUsers.remove(it) }
                 val sub = o.optString("subtype")
                 if (interruptRequested) {
                     interruptRequested = false
@@ -452,16 +513,13 @@ class ChatSession(val id: String, val dir: File, private val app: Context) {
                 } else if (o.optBoolean("is_error") || (sub.isNotEmpty() && sub != "success")) {
                     val msg = o.optString("result").ifEmpty { sub }
                     items.add(NoteItem("n${counter++}", msg, true))
+                    if (live) ChatAlerts.notify(app, this, "$name stopped", msg)
+                } else if (live) {
+                    ChatAlerts.notify(app, this, "$name is done", preview.ifEmpty { "Claude finished" })
                 }
+                if (live) requestContext()
             }
-            "control_response" -> {
-                // Reply to set_permission_mode carries the new mode.
-                val pm = o.optJSONObject("response")?.optJSONObject("response")?.optString("mode").orEmpty()
-                if (pm.isNotEmpty() && pm != mode) {
-                    mode = pm
-                    saveMeta()
-                }
-            }
+            "control_response" -> handleControlResponse(o, live)
             "control_request" -> {
                 val req = o.optJSONObject("request") ?: return
                 if (req.optString("subtype") != "can_use_tool") return
@@ -477,8 +535,53 @@ class ChatSession(val id: String, val dir: File, private val app: Context) {
                 if (rid in answered) {
                     if (item is AskItem) item.answer = "answered"
                     if (item is QuestionItem) item.answer = "answered"
+                } else if (live) {
+                    val what = if (item is QuestionItem) "has a question" else "needs your OK"
+                    ChatAlerts.notify(app, this, "$name $what", req.optString("description").ifEmpty { tool })
                 }
                 items.add(item)
+            }
+        }
+    }
+
+    private fun handleControlResponse(o: JSONObject, live: Boolean) {
+        val r = o.optJSONObject("response") ?: return
+        val kind = r.optString("request_id").removePrefix("nt-").substringBeforeLast('-')
+        if (r.optString("subtype") == "error") {
+            if (live && (kind == "set_model" || kind == "apply_flag_settings")) {
+                items.add(NoteItem("n${counter++}", r.optString("error").ifEmpty { "Could not change that" }, true))
+            }
+            return
+        }
+        val body = r.optJSONObject("response") ?: return
+        // Reply to set_permission_mode carries the new mode.
+        val pm = body.optString("mode")
+        if (pm.isNotEmpty() && pm != mode) {
+            mode = pm
+            saveMeta()
+        }
+        when (kind) {
+            "initialize" -> ChatManager.updateCatalog(body)
+            "set_model" -> {
+                body.optString("model").takeIf { it.isNotEmpty() }?.let { model = it }
+                if (live) requestSettings()
+            }
+            "get_settings" -> body.optJSONObject("applied")?.let { a ->
+                a.optString("effort").takeIf { it.isNotEmpty() && it != "null" }?.let { effort = it }
+                a.optString("model").takeIf { it.isNotEmpty() && it != "null" }?.let { model = it }
+            }
+            "get_context_usage" -> {
+                val parts = ArrayList<Pair<String, Int>>()
+                body.optJSONArray("categories")?.let { cats ->
+                    for (i in 0 until cats.length()) {
+                        val cat = cats.optJSONObject(i) ?: continue
+                        if (cat.optString("kind") == "used" && cat.optInt("tokens") > 0) parts.add(cat.optString("name") to cat.optInt("tokens"))
+                    }
+                }
+                val max = body.optInt("maxTokens")
+                if (max > 0) {
+                    context = ContextInfo(body.optInt("totalTokens"), max, body.optInt("percentage"), parts, body.optInt("autoCompactThreshold"))
+                }
             }
         }
     }
@@ -677,9 +780,11 @@ printf '{"type":"nt_exit","code":%s}\n' "${'$'}RC" >> out.jsonl
     private fun q(s: String) = "'" + s.replace("'", "'\\''") + "'"
 
     /** Full shell line that starts Claude Code in data mode in the chat's folder. */
-    fun buildCommand(base: String, cwd: String, mode: String, resume: String?): String {
+    fun buildCommand(base: String, cwd: String, mode: String, resume: String?, model: String = "", effort: String = ""): String {
         val flags = buildString {
             append("-p --input-format stream-json --output-format stream-json --verbose")
+            if (model.isNotEmpty()) append(" --model ").append(q(model))
+            if (effort.isNotEmpty()) append(" --effort ").append(q(effort))
             append(" --include-partial-messages --replay-user-messages --permission-prompt-tool stdio")
             append(" --allow-dangerously-skip-permissions --permission-mode ").append(q(mode))
             append(" --append-system-prompt ").append(q(CHAT_HINT))
@@ -696,9 +801,11 @@ printf '{"type":"nt_exit","code":%s}\n' "${'$'}RC" >> out.jsonl
     }
 
     /** Command for the classic terminal view of the same conversation. */
-    fun buildTerminalCommand(base: String, cwd: String, mode: String, resume: String?): String {
+    fun buildTerminalCommand(base: String, cwd: String, mode: String, resume: String?, model: String = "", effort: String = ""): String {
         val flags = buildString {
             if (mode == "bypassPermissions") append("--dangerously-skip-permissions") else append("--permission-mode ").append(q(mode))
+            if (model.isNotEmpty()) append(" --model ").append(q(model))
+            if (effort.isNotEmpty()) append(" --effort ").append(q(effort))
             if (!resume.isNullOrEmpty()) append(" --resume ").append(q(resume))
         }
         return if (LookSettings.isProotCommand(base)) {
@@ -731,7 +838,7 @@ printf '{"type":"nt_exit","code":%s}\n' "${'$'}RC" >> out.jsonl
         val dir = chat.dir
         File(dir, "runner.sh").writeText(RUNNER)
         val base = LookSettings.claudeCommand(ctx)
-        File(dir, "claude-cmd.sh").writeText(buildCommand(base, chat.cwd, chat.mode, chat.claudeArgsResume()) + "\n")
+        File(dir, "claude-cmd.sh").writeText(buildCommand(base, chat.cwd, chat.mode, chat.claudeArgsResume(), chat.modelChoice, chat.effortChoice) + "\n")
         val sh = "$prefix/bin/sh"
         if (protectedTmux(ctx)) {
             val cmd = "$sh ${dir.path}/runner.sh ${dir.path} $offset"
@@ -762,6 +869,11 @@ printf '{"type":"nt_exit","code":%s}\n' "${'$'}RC" >> out.jsonl
 
 object ChatManager {
     val chats = mutableStateListOf<ChatSession>()
+    /** Models and slash commands from the last Claude start (kept so idle chats can show them). */
+    val models = mutableStateListOf<ModelInfo>()
+    val commands = mutableStateListOf<CommandInfo>()
+    private const val KEY_MODELS = "chat_models_json"
+    private const val KEY_COMMANDS = "chat_commands_json"
     private var root: File? = null
     private lateinit var appContext: Context
 
@@ -771,6 +883,8 @@ object ChatManager {
     fun init(ctx: Context) {
         if (::appContext.isInitialized) return
         appContext = ctx.applicationContext
+        val p = LookSettings.prefs(appContext)
+        runCatching { parseCatalog(JSONArray(p.getString(KEY_MODELS, "[]")), JSONArray(p.getString(KEY_COMMANDS, "[]"))) }
         val dirs = rootDir().listFiles()?.filter { File(it, "meta.json").exists() } ?: emptyList()
         dirs.map { d -> ChatSession(d.name, d, appContext).also { it.loadMeta() } }
             .sortedBy { it.created }
@@ -808,6 +922,36 @@ object ChatManager {
         chat.close()
         chats.remove(chat)
         Thread { Thread.sleep(1500); chat.dir.deleteRecursively() }.start()
+    }
+
+    /** Stores the models + commands from an initialize reply. */
+    fun updateCatalog(body: JSONObject) {
+        val m = body.optJSONArray("models") ?: return
+        val c = body.optJSONArray("commands") ?: JSONArray()
+        if (m.length() == 0) return
+        parseCatalog(m, c)
+        if (::appContext.isInitialized) {
+            LookSettings.prefs(appContext).edit().putString(KEY_MODELS, m.toString()).putString(KEY_COMMANDS, c.toString()).apply()
+        }
+    }
+
+    private fun parseCatalog(m: JSONArray, c: JSONArray) {
+        val ms = ArrayList<ModelInfo>()
+        for (i in 0 until m.length()) {
+            val o = m.optJSONObject(i) ?: continue
+            val ef = o.optJSONArray("supportedEffortLevels")
+            val levels = if (o.optBoolean("supportsEffort", ef != null) && ef != null) (0 until ef.length()).map { ef.optString(it) } else emptyList()
+            ms.add(ModelInfo(o.optString("value"), o.optString("displayName", o.optString("value")), o.optString("description"), o.optString("resolvedModel"), levels))
+        }
+        val cs = ArrayList<CommandInfo>()
+        for (i in 0 until c.length()) {
+            val o = c.optJSONObject(i) ?: continue
+            val n = o.optString("name")
+            if (n.isEmpty() || n.startsWith("_")) continue
+            cs.add(CommandInfo(n, o.optString("description"), o.optString("argumentHint")))
+        }
+        if (ms.isNotEmpty()) { models.clear(); models.addAll(ms) }
+        if (cs.isNotEmpty()) { commands.clear(); commands.addAll(cs) }
     }
 
     @JvmStatic

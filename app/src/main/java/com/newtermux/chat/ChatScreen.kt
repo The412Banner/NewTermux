@@ -42,6 +42,9 @@ import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Checklist
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.DataUsage
+import androidx.compose.material.icons.filled.Psychology
+import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.ExpandMore
@@ -86,7 +89,9 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -236,9 +241,9 @@ fun ChatScreen(chat: ChatSession, colors: LookColors, host: ModernHost) {
 
 private fun prettyModel(m: String): String {
     if (m.isEmpty()) return ""
-    val r = Regex("claude-([a-z]+)-(\\d+)-(\\d+)").find(m) ?: return m
+    val r = Regex("claude-([a-z]+)-(\\d+)(?:-(\\d{1,2}))?(?:-\\d{8})?").find(m) ?: return m
     val (fam, a, b) = r.destructured
-    return fam.replaceFirstChar { it.uppercase() } + " $a.$b"
+    return fam.replaceFirstChar { it.uppercase() } + " $a" + if (b.isNotEmpty()) ".$b" else ""
 }
 
 @Composable
@@ -670,7 +675,9 @@ private fun Composer(chat: ChatSession, colors: LookColors, focusTick: Int, host
         host.inputFocuser = focuser
         onDispose { if (host.inputFocuser === focuser) host.inputFocuser = null }
     }
-    var text by remember(chat.id) { mutableStateOf("") }
+    var field by remember(chat.id) { mutableStateOf(TextFieldValue("")) }
+    val text = field.text
+    fun setText(t: String) { field = TextFieldValue(t, TextRange(t.length)) }
     var modeMenu by remember { mutableStateOf(false) }
     val attachments = remember(chat.id) { mutableStateListOf<ChatImage>() }
     val ctx = LocalContext.current
@@ -686,7 +693,10 @@ private fun Composer(chat: ChatSession, colors: LookColors, focusTick: Int, host
     Column(Modifier.fillMaxWidth().background(c(colors.bg))) {
         Box(Modifier.fillMaxWidth().height(1.dp).background(c(colors.line)))
         Column(Modifier.padding(start = 10.dp, end = 10.dp, top = 8.dp, bottom = 10.dp)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(bottom = 8.dp)) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(bottom = 8.dp),
+            ) {
                 Box {
                     val label = LookSettings.CHAT_MODES.firstOrNull { it.first == chat.mode }?.second ?: chat.mode
                     Pill(
@@ -700,6 +710,9 @@ private fun Composer(chat: ChatSession, colors: LookColors, focusTick: Int, host
                         }
                     }
                 }
+                ModelChip(chat, colors)
+                EffortChip(chat, colors)
+                ContextChip(chat, colors)
                 val agents = chat.items.count { it is ToolItem && (it.name == "Task" || it.name == "Agent") && !it.done }
                 if (agents > 0) Pill("$agents agent" + if (agents > 1) "s" else "", colors, icon = Icons.Filled.Group)
             }
@@ -723,6 +736,7 @@ private fun Composer(chat: ChatSession, colors: LookColors, focusTick: Int, host
                     }
                 }
             }
+            CommandSuggestions(text, colors) { setText("/$it ") }
             Row(
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(c(colors.panel))
                     .border(1.dp, c(colors.line), RoundedCornerShape(22.dp)).padding(4.dp),
@@ -731,11 +745,19 @@ private fun Composer(chat: ChatSession, colors: LookColors, focusTick: Int, host
                 IconCircle(Icons.Filled.AddPhotoAlternate, bg = Color.Transparent, fg = c(colors.dim)) {
                     picker.launch("image/*")
                 }
+                Box(
+                    Modifier.size(36.dp).clip(RoundedCornerShape(50)).clickable {
+                        if (!text.startsWith("/")) setText("/" + text)
+                        runCatching { focus.requestFocus() }
+                        keyboard?.show()
+                    },
+                    contentAlignment = Alignment.Center,
+                ) { Text("/", color = c(colors.dim), fontSize = 19.sp, fontWeight = FontWeight.SemiBold, fontFamily = Mono) }
                 Box(Modifier.weight(1f).padding(horizontal = 6.dp, vertical = 9.dp)) {
                     if (text.isEmpty()) Text("Message Claude…", color = c(colors.dim), fontSize = 14.5.sp)
                     BasicTextField(
-                        value = text,
-                        onValueChange = { text = it },
+                        value = field,
+                        onValueChange = { field = it },
                         textStyle = TextStyle(color = c(colors.fg), fontSize = 14.5.sp, lineHeight = 20.sp),
                         cursorBrush = SolidColor(c(colors.accent)),
                         maxLines = 6,
@@ -749,10 +771,140 @@ private fun Composer(chat: ChatSession, colors: LookColors, focusTick: Int, host
                 ) {
                     if (canSend) {
                         chat.send(text, attachments.toList())
-                        text = ""
+                        setText("")
                         attachments.clear()
                     }
                 }
+            }
+        }
+    }
+}
+
+// ------------------------------------------------------------------ model / effort / context / commands
+
+private val MAIN_MODELS = listOf("default", "opus", "fable", "sonnet", "haiku")
+
+private fun modelList(): List<ModelInfo> =
+    ChatManager.models.toList().ifEmpty {
+        MAIN_MODELS.map { ModelInfo(it, it.replaceFirstChar { ch -> ch.uppercase() }, "", "", listOf("low", "medium", "high", "xhigh", "max")) }
+    }
+
+private fun currentModel(chat: ChatSession): ModelInfo? {
+    val list = modelList()
+    if (chat.modelChoice.isNotEmpty()) list.firstOrNull { it.value == chat.modelChoice }?.let { return it }
+    return list.firstOrNull { it.value != "default" && it.resolved.isNotEmpty() && it.resolved == chat.model }
+        ?: list.firstOrNull { it.value == "default" }
+}
+
+@Composable
+private fun ModelChip(chat: ChatSession, colors: LookColors) {
+    var open by remember { mutableStateOf(false) }
+    var more by remember { mutableStateOf(false) }
+    val label = prettyModel(chat.model).ifEmpty { currentModel(chat)?.display ?: "Model" }
+    Box {
+        Pill(label, colors, icon = Icons.Filled.Psychology, onClick = { open = true; more = false })
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            val list = modelList()
+            val picked = chat.modelChoice.ifEmpty { "default" }
+            val main = list.filter { it.value in MAIN_MODELS }
+            val rest = list.filter { it.value !in MAIN_MODELS }
+            (if (more) main + rest else main).forEach { m ->
+                DropdownMenuItem(
+                    text = {
+                        Column {
+                            Text(m.display, fontWeight = if (m.value == picked) FontWeight.SemiBold else FontWeight.Normal)
+                            if (m.description.isNotEmpty()) Text(m.description, fontSize = 11.5.sp, color = c(colors.dim), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    },
+                    leadingIcon = { if (m.value == picked) Icon(Icons.Filled.Check, null) else Spacer(Modifier.size(24.dp)) },
+                    onClick = { open = false; chat.setModel(m.value) },
+                )
+            }
+            if (!more && rest.isNotEmpty()) {
+                DropdownMenuItem(text = { Text("More models", color = c(colors.dim)) }, leadingIcon = { Icon(Icons.Filled.ExpandMore, null) }, onClick = { more = true })
+            }
+        }
+    }
+}
+
+@Composable
+private fun EffortChip(chat: ChatSession, colors: LookColors) {
+    val levels = currentModel(chat)?.efforts ?: emptyList()
+    if (levels.isEmpty()) return
+    var open by remember { mutableStateOf(false) }
+    Box {
+        Pill(chat.effort.ifEmpty { "Effort" }, colors, icon = Icons.Filled.Speed, onClick = { open = true })
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            levels.forEach { lv ->
+                DropdownMenuItem(
+                    text = { Text(lv, fontWeight = if (lv == chat.effort) FontWeight.SemiBold else FontWeight.Normal) },
+                    leadingIcon = { if (lv == chat.effort) Icon(Icons.Filled.Check, null) else Spacer(Modifier.size(24.dp)) },
+                    onClick = { open = false; chat.setEffort(lv) },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ContextChip(chat: ChatSession, colors: LookColors) {
+    val ctxInfo = chat.context ?: return
+    var open by remember { mutableStateOf(false) }
+    val tint = when {
+        ctxInfo.percent >= 90 -> c(colors.red)
+        ctxInfo.percent >= 70 -> Color(LookColors.CLAUDE_ORANGE)
+        else -> null
+    }
+    Pill("${ctxInfo.percent} %", colors, icon = Icons.Filled.DataUsage, tint = tint, onClick = { open = true; chat.requestContext() })
+    if (open) {
+        val info = chat.context ?: ctxInfo
+        AlertDialog(
+            onDismissRequest = { open = false },
+            title = { Text("Context") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("${formatTokens(info.used)} of ${formatTokens(info.max)} used (${info.percent} %)")
+                    Box(Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(50)).background(c(colors.panel2))) {
+                        Box(
+                            Modifier.fillMaxWidth((info.used.toFloat() / info.max.coerceAtLeast(1)).coerceIn(0f, 1f)).height(8.dp)
+                                .clip(RoundedCornerShape(50)).background(tint ?: c(colors.accent)),
+                        )
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    info.parts.sortedByDescending { it.second }.forEach { (n, t) ->
+                        Row(Modifier.fillMaxWidth()) {
+                            Text(n, fontSize = 13.sp, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(formatTokens(t), fontSize = 13.sp, fontFamily = Mono, color = c(colors.dim))
+                        }
+                    }
+                    if (info.autoAt > 0) Text("Compacts by itself at ${formatTokens(info.autoAt)}", fontSize = 12.sp, color = c(colors.dim))
+                }
+            },
+            confirmButton = { TextButton(onClick = { open = false; chat.compact() }) { Text("Compact now") } },
+            dismissButton = { TextButton(onClick = { open = false }) { Text("Close") } },
+        )
+    }
+}
+
+/** Slash commands matching what is typed after "/" (shown above the message box). */
+@Composable
+private fun CommandSuggestions(text: String, colors: LookColors, onPick: (String) -> Unit) {
+    if (!text.startsWith("/") || text.any { it.isWhitespace() }) return
+    val q = text.drop(1).lowercase()
+    val all = ChatManager.commands.toList()
+    val matches = (all.filter { it.name.lowercase().startsWith(q) } + all.filter { !it.name.lowercase().startsWith(q) && it.name.lowercase().contains(q) }).distinctBy { it.name }
+    if (matches.isEmpty()) return
+    LazyColumn(
+        Modifier.fillMaxWidth().heightIn(max = 260.dp).padding(bottom = 8.dp).clip(RoundedCornerShape(14.dp))
+            .background(c(colors.panel)).border(1.dp, c(colors.line), RoundedCornerShape(14.dp)),
+    ) {
+        items(matches, key = { it.name }) { cmd ->
+            Column(Modifier.fillMaxWidth().clickable { onPick(cmd.name) }.padding(horizontal = 12.dp, vertical = 7.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("/" + cmd.name, color = c(colors.fg), fontFamily = Mono, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    if (cmd.hint.isNotEmpty()) Text(cmd.hint, color = c(colors.dim), fontFamily = Mono, fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                if (cmd.description.isNotEmpty()) Text(cmd.description, color = c(colors.dim), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
     }

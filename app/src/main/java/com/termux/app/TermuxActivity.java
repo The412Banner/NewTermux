@@ -352,6 +352,7 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
 
         try {
             mModernHost = new com.newtermux.modern.ModernHost(this);
+            mModernHost.openChatFromIntent(getIntent());
         } catch (Throwable t) {
             Logger.logStackTraceWithMessage(LOG_TAG, "New look setup failed", t);
             mModernHost = null;
@@ -397,6 +398,7 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
         if (mIsInvalidState) return;
 
         mIsVisible = true;
+        com.newtermux.chat.ChatAlerts.setAppVisible(true);
 
         if (mTermuxTerminalSessionActivityClient != null)
             mTermuxTerminalSessionActivityClient.onStart();
@@ -551,6 +553,12 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
     }
 
     @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        if (mModernHost != null) mModernHost.openChatFromIntent(intent);
+    }
+
+    @Override
     protected void onStop() {
         super.onStop();
 
@@ -559,6 +567,7 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
         if (mIsInvalidState) return;
 
         mIsVisible = false;
+        com.newtermux.chat.ChatAlerts.setAppVisible(false);
 
         if (mTermuxTerminalSessionActivityClient != null)
             mTermuxTerminalSessionActivityClient.onStop();

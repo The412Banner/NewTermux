@@ -180,6 +180,7 @@ private fun ChatSection() {
     )
     ChoiceLine("Start mode", LookSettings.CHAT_MODES, LookSettings.chatMode(ctx)) { LookSettings.setString(ctx, LookSettings.KEY_CHAT_MODE, it) }
     SwitchLine("Chat beside the terminal when sideways", null, LookSettings.splitLandscape(ctx)) { LookSettings.setBool(ctx, LookSettings.KEY_SPLIT, it) }
+    SwitchLine("Chat notifications", null, LookSettings.chatNotify(ctx)) { LookSettings.setBool(ctx, LookSettings.KEY_CHAT_NOTIFY, it) }
     Text(
         "New chat: long-press + in the toolbar",
         style = MaterialTheme.typography.bodyMedium,

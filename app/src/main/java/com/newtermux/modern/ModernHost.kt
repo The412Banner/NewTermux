@@ -188,7 +188,15 @@ class ModernHost(private val activity: TermuxActivity) {
     /** True when the chat sits in the overlay (not in the landscape split pane). */
     fun isChatCoveringTerminal(): Boolean = overlayMode == 1
 
+    /** Opens the chat named in a notification tap (see ChatAlerts). */
+    fun openChatFromIntent(intent: android.content.Intent?) {
+        val id = intent?.getStringExtra(com.newtermux.chat.ChatAlerts.EXTRA_CHAT) ?: return
+        intent.removeExtra(com.newtermux.chat.ChatAlerts.EXTRA_CHAT)
+        handler.post { if (ChatManager.get(id) != null) showChat(id) }
+    }
+
     fun showChat(id: String) {
+        com.newtermux.chat.ChatAlerts.cancel(activity, id)
         shownChatId = id
         refresh()
         activity.updateSessionTabs()
@@ -492,7 +500,7 @@ class ModernHost(private val activity: TermuxActivity) {
     /** Continues the chat's conversation in a normal terminal session (Claude Code's own screen). */
     fun openChatInTerminal(chat: ChatSession) {
         chat.stopClaude()
-        val cmd = ChatRunner.buildTerminalCommand(LookSettings.claudeCommand(activity), chat.cwd, chat.mode, chat.claudeSessionId)
+        val cmd = ChatRunner.buildTerminalCommand(LookSettings.claudeCommand(activity), chat.cwd, chat.mode, chat.claudeSessionId, chat.modelChoice, chat.effortChoice)
         shownChatId = null
         refresh()
         activity.termuxTerminalSessionClient?.addNewSession(false, chat.name)
