@@ -173,10 +173,11 @@ class ModernHost(private val activity: TermuxActivity) {
         overlay.visibility = if (overlayMode == 0) View.GONE else View.VISIBLE
         cardsChip.visibility = if (overlayMode != 1 && overlayMode != 2 && session != null &&
             cardsAvailable(session) && !isCardsMode(session)) View.VISIBLE else View.GONE
+        val col = colors
         cardsChip.background = GradientDrawable().apply {
             cornerRadius = 999f
-            setColor(colors.panel2)
-            setStroke((1 * activity.resources.displayMetrics.density).toInt(), colors.line)
+            setColor(col.panel2)
+            setStroke((1 * activity.resources.displayMetrics.density).toInt(), col.line)
         }
         cardsChip.setTextColor(colors.fg)
 
@@ -187,6 +188,7 @@ class ModernHost(private val activity: TermuxActivity) {
             vp.visibility = if (want) View.VISIBLE else View.GONE
         }
         if (old != 0 && overlayMode == 0) activity.terminalView?.requestFocus()
+        if (old == 0 && overlayMode != 0) activity.terminalView?.clearFocus()
         tick++
     }
 
@@ -220,10 +222,11 @@ class ModernHost(private val activity: TermuxActivity) {
         lp.setMargins(m, if (panel) dp(4f) else 0, m, if (panel) dp(4f) else 0)
         terminalContainer.layoutParams = lp
         if (panel) {
+            val col = colors
             terminalContainer.background = GradientDrawable().apply {
                 cornerRadius = dp(16f).toFloat()
-                setColor(colors.bg)
-                setStroke(dp(1f), colors.line)
+                setColor(col.bg)
+                setStroke(dp(1f), col.line)
             }
             terminalContainer.outlineProvider = ViewOutlineProvider.BACKGROUND
             terminalContainer.clipToOutline = true

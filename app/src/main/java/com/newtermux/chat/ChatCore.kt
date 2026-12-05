@@ -109,6 +109,7 @@ class ChatSession(val id: String, val dir: File, private val app: Context) {
     private var msgTokens = 0
     private var doneTokens = 0
     private var counter = 0
+    private var interruptRequested = false
 
     fun loadMeta() {
         runCatching {
@@ -159,6 +160,7 @@ class ChatSession(val id: String, val dir: File, private val app: Context) {
             busy = false
             return
         }
+        interruptRequested = true
         appendAsync(control("interrupt", JSONObject()))
     }
 
@@ -251,7 +253,9 @@ class ChatSession(val id: String, val dir: File, private val app: Context) {
     fun isRunnerAlive(): Boolean {
         val pid = runnerPid()
         if (pid <= 0) return false
-        val cmdline = runCatching { File("/proc/$pid/cmdline").readText() }.getOrNull() ?: return false
+        if (!File("/proc/$pid").exists()) return false
+        // When /proc of the runner can't be read (it may run in another SELinux domain), trust the pid file.
+        val cmdline = runCatching { File("/proc/$pid/cmdline").readText() }.getOrNull() ?: return true
         return cmdline.contains("runner.sh")
     }
 
@@ -394,7 +398,10 @@ class ChatSession(val id: String, val dir: File, private val app: Context) {
                 busy = false
                 thinking = false
                 val sub = o.optString("subtype")
-                if (o.optBoolean("is_error") || (sub.isNotEmpty() && sub != "success")) {
+                if (interruptRequested) {
+                    interruptRequested = false
+                    if (live) items.add(NoteItem("n${counter++}", "Stopped", false))
+                } else if (o.optBoolean("is_error") || (sub.isNotEmpty() && sub != "success")) {
                     val msg = o.optString("result").ifEmpty { sub }
                     items.add(NoteItem("n${counter++}", msg, true))
                 }
@@ -530,6 +537,7 @@ class ChatSession(val id: String, val dir: File, private val app: Context) {
     private fun confirmUser(text: String) {
         val t = text.trim()
         if (t.isEmpty()) return
+        if (t.startsWith("[Request interrupted")) return
         val pending = pendingUsers.firstOrNull { it.text == t }
         if (pending != null) {
             pending.pending = false

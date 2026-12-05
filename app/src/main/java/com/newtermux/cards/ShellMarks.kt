@@ -57,7 +57,7 @@ _nt_precmd_last() {
 }
 _nt_preexec() {
   _nt_running=1
-  print -rn -- ${'$'}'\e]133;C;cmdline_url='"${'$'}(_nt_urlencode "${'$'}1")"${'$'}'\a'
+  print -rn -- ${'$'}'\e]133;C;cmdline_url='"${'$'}(_nt_urlencode "${'$'}{1[1,1500]}")"${'$'}'\a'
 }
 precmd_functions=(_nt_precmd_first ${'$'}{precmd_functions[@]:#_nt_precmd_first})
 add-zsh-hook precmd _nt_precmd_last
