@@ -27,6 +27,11 @@
 - 22:5x EST user: "install". Install run by a protected helper in the cc tmux server (~/.nt-install/helper.sh,
   results ~/.nt-install/check.txt); this chat's process was unprotected and closes at install, the helper
   reopens it as tmux session claude-resume.
+- 22:59 EST INSTALLED a27da81a (helper: pm Success, sha c019209b…, no FATAL). 23:08 user screenshot after
+  "Use new look": panel, spacing, tab chips, bar cursor, smooth lines WORK; extra keys flat (MaterialButton
+  tint hides custom backgrounds), tabs all "Shell" (no title through tmux).
+- Fix ec11a918: keys via MaterialButton corner radius + fill; tab label from the foreground process / title /
+  folder. CI 47477263911 GREEN; APK staged /sdcard/Download/NewTermux-new-look-ec11a918.apk sha 98957f80….
 - Resume: install needs the user's yes. After install: Settings > New look (Use new look / Shell cards /
   Claude chat), long-press + for a new chat. Check logcat for FATAL (com.termux) after each step.
 
