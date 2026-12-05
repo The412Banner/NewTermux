@@ -115,9 +115,17 @@ object LookSettings {
     private val prefix get() = TermuxConstants.TERMUX_PREFIX_DIR_PATH
 
     /** Finds Claude Code: in Termux itself, or in a proot-distro container (/root/.local/bin/claude). */
+    /**
+     * True if the path exists, also for a symlink whose target only resolves inside the container
+     * (Claude's installer links ~/.local/bin/claude to /root/.local/share/..., which the host
+     * can't follow).
+     */
+    private fun entryExists(f: File): Boolean =
+        f.exists() || runCatching { android.system.Os.lstat(f.path); true }.getOrDefault(false)
+
     @JvmStatic
     fun detectClaudeCommand(): String {
-        if (File("$prefix/bin/claude").exists()) return "claude"
+        if (entryExists(File("$prefix/bin/claude"))) return "claude"
         val base = File("$prefix/var/lib/proot-distro")
         val candidates = listOf("/root/.local/bin/claude", "/usr/local/bin/claude", "/usr/bin/claude")
         for (layout in listOf("containers", "installed-rootfs")) {
@@ -125,7 +133,7 @@ object LookSettings {
             for (d in dirs.sortedBy { it.name }) {
                 val root = if (layout == "containers") File(d, "rootfs") else d
                 for (c in candidates) {
-                    if (File(root, c.removePrefix("/")).exists()) {
+                    if (entryExists(File(root, c.removePrefix("/")))) {
                         return "proot-distro login ${d.name} -- env IS_SANDBOX=1 $c"
                     }
                 }

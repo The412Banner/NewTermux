@@ -126,8 +126,10 @@ fun CardsScreen(session: TerminalSession, colors: LookColors, host: ModernHost, 
                 contentAlignment = Alignment.Center,
             ) { Icon(Icons.Filled.Terminal, null, tint = c(colors.fg), modifier = Modifier.size(16.dp)) }
             Column(Modifier.weight(1f).padding(start = 10.dp)) {
-                Text(host.sessionLabel(session), color = c(colors.fg), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                Text("zsh · " + shortPath(si.cwd), color = c(colors.dim), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                val title = host.sessionLabel(session)
+                val path = shortPath(si.cwd)
+                Text(title, color = c(colors.fg), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                Text(if (path == title) "zsh" else "zsh · $path", color = c(colors.dim), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             SegToggle("Cards", "Terminal", false, colors) { if (it) host.setCardsMode(session, false) }
         }
