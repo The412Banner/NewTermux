@@ -19,6 +19,7 @@ import android.view.ContextMenu.ContextMenuInfo;
 import android.view.Gravity;
 import android.view.Menu;
 import android.view.MenuItem;
+import android.graphics.Color;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowManager;
@@ -62,6 +63,7 @@ import com.termux.shared.termux.theme.TermuxThemeUtils;
 import com.termux.shared.theme.NightMode;
 import com.termux.shared.view.ViewUtils;
 import com.termux.terminal.TerminalSession;
+import com.termux.terminal.TextStyle;
 import com.termux.terminal.TerminalSessionClient;
 import com.termux.view.TerminalView;
 import com.termux.view.TerminalViewClient;
@@ -83,6 +85,7 @@ import android.Manifest;
 import android.content.pm.PackageManager;
 
 import com.newtermux.features.AutoCorrectHandler;
+import com.newtermux.features.ExtraKeysThemeColors;
 import com.newtermux.features.NewTermuxSettings;
 import com.newtermux.features.NewTermuxTheme;
 import com.newtermux.features.RootToggleManager;
@@ -458,6 +461,9 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
         if (mTermuxTerminalViewClient != null)
             mTermuxTerminalViewClient.onResume();
 
+        // The "use terminal colours" switch or the accent may have changed on the Theme page.
+        applyExtraKeysColors();
+
         // Check if a crash happened on last run of the app or if a plugin crashed and show a
         // notification with the crash details if it did
         TermuxCrashUtils.notifyAppCrashFromCrashLogFile(this, LOG_TAG);
@@ -794,6 +800,7 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
                 rightEkv.setExtraKeysViewClient(mTermuxTerminalExtraKeys);
                 rightEkv.setButtonTextAllCaps(getProperties().shouldExtraKeysTextBeAllCaps());
                 mExtraKeysView = rightEkv;
+                applyExtraKeysColors(rightEkv);
                 rightEkv.reload(mTermuxTerminalExtraKeys.getExtraKeysInfo(), mTerminalToolbarDefaultHeight);
                 // GridLayout buttons use height=0 + FILL — the view needs a fixed height to expand into
                 if (mTermuxTerminalExtraKeys.getExtraKeysInfo() != null) {
@@ -2134,6 +2141,30 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
 
     public void setExtraKeysView(ExtraKeysView extraKeysView) {
         mExtraKeysView = extraKeysView;
+        applyExtraKeysColors(extraKeysView);
+    }
+
+    /** Recolours every extra keys view shown, including the one on the second screen. */
+    public void applyExtraKeysColors() {
+        applyExtraKeysColors(mExtraKeysView);
+        ExtraKeysView deckKeys = DeckBridge.getDeckKeys();
+        if (deckKeys != null && deckKeys != mExtraKeysView) applyExtraKeysColors(deckKeys);
+    }
+
+    /** Gives the view the terminal theme's colors, or the app style's when that is turned off. */
+    public void applyExtraKeysColors(@Nullable ExtraKeysView view) {
+        if (view == null) return;
+        TerminalSession session = getCurrentSession();
+        boolean known = session != null && session.getEmulator() != null;
+        Integer fg = known ? session.getEmulator().mColors.mCurrentColors[TextStyle.COLOR_INDEX_FOREGROUND] : null;
+        Integer bg = known ? session.getEmulator().mColors.mCurrentColors[TextStyle.COLOR_INDEX_BACKGROUND] : null;
+        ExtraKeysThemeColors.apply(view, fg, bg);
+        // The toolbar behind the keys (also its text input page) is black in the layout.
+        if (view == mExtraKeysView) {
+            View pager = findViewById(R.id.terminal_toolbar_view_pager);
+            if (pager != null) pager.setBackgroundColor(
+                ExtraKeysThemeColors.usesTerminalColors(this, fg) && bg != null ? (bg | 0xFF000000) : Color.BLACK);
+        }
     }
 
     public DrawerLayout getDrawer() {
