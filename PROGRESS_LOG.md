@@ -1,5 +1,11 @@
 # NewTermux Progress Log
 
+## 2026-12-05 — v2.1.0 stable released (main, Latest)
+- User: "merge it" (chat avatars) → backup refs/backup/20261205/main-before-chat-avatars = 5316506; main fast-forwarded to 0d6b119; main CI 47557132907 green.
+- User: "then release a new stable" → release-cut b1229621 "Release 2.1.0 (versionCode 33)", main CI 47557611131 green; annotated tag v2.1.0 → b122962163b0d4a389f87f84bd6fc60f18c5e5fb; release run 47557986519 green; 10 APKs; not a pre-release; GitHub latest = v2.1.0 (2.0.2 no longer Latest).
+- Notes: title "NewTermux 2.1.0", What's new since 2.0.2, credits (ChaliceChore #24/#25; JetBrains Mono + Fira Code — OFL 1.1; Material Icons — Apache 2.0).
+- arm64 asset digest sha256:0c6fd00d…. Not installed on a device yet (Pocket FIT runs the same app code as 2.1.0-pre.1+c30106b).
+
 ## 2026-12-05 — Header mascot + choose Claude's picture (feature/chat-avatars, device-proven)
 - User: a mascot in the chat header next to Chat | Terminal, and a way to replace the Claude logo with it or with their own picture by a tap. Claude Code's own mascot (Clawd) is Anthropic's character, so NewTermux gets original ones: Termy, Shelly, Bitbot (16x16 pixel drawings in Mascots.kt). User picked my suggestion: one picture for all chats, each chat can override.
 - Built c30106b: header mascot (Settings › New look › Header mascot, default Termy, or Off; blinks, bobs while Claude works); tap the header avatar → All chats / This chat → Claude mark, Termy, Shelly, Bitbot or Your picture… (center-cropped 256 px PNG); "Use the all-chats picture" clears a chat's own choice.
