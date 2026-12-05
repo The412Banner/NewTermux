@@ -1,0 +1,728 @@
+package com.newtermux.chat
+
+import android.content.Context
+import android.os.Handler
+import android.os.Looper
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import com.newtermux.look.LookSettings
+import com.termux.shared.logger.Logger
+import com.termux.shared.shell.command.environment.ShellEnvironmentUtils
+import com.termux.shared.termux.TermuxConstants
+import com.termux.shared.termux.shell.command.environment.TermuxShellEnvironment
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.FileOutputStream
+import java.io.RandomAccessFile
+import java.util.UUID
+import java.util.concurrent.Executors
+
+private const val LOG_TAG = "NT_CHAT"
+
+// ---------------------------------------------------------------------------------- items
+
+sealed class ChatItem {
+    abstract val key: String
+}
+
+class UserItem(override val key: String, val text: String) : ChatItem() {
+    var pending by mutableStateOf(true)
+}
+
+class TextItem(override val key: String, val msgId: String) : ChatItem() {
+    var text by mutableStateOf("")
+    var final by mutableStateOf(false)
+}
+
+class ToolItem(override val key: String, name: String) : ChatItem() {
+    var name by mutableStateOf(name)
+    var input by mutableStateOf<JSONObject?>(null)
+    var result by mutableStateOf<String?>(null)
+    var isError by mutableStateOf(false)
+    var done by mutableStateOf(false)
+    var steps by mutableIntStateOf(0)
+}
+
+class AskItem(
+    override val key: String,
+    val toolName: String,
+    val input: JSONObject,
+    val description: String,
+    val suggestions: JSONArray?,
+    val gen: Int,
+) : ChatItem() {
+    /** null = waiting; "allow", "always", "deny" or "expired". */
+    var answer by mutableStateOf<String?>(null)
+}
+
+class QuestionItem(override val key: String, val input: JSONObject, val gen: Int) : ChatItem() {
+    var answer by mutableStateOf<String?>(null)
+}
+
+class NoteItem(override val key: String, val text: String, val isError: Boolean) : ChatItem()
+
+// ---------------------------------------------------------------------------------- session
+
+/**
+ * One Claude chat. Claude Code runs in its data mode (stream-json) through runner.sh, which reads
+ * in.jsonl and appends Claude's events to out.jsonl. This class appends input lines and tails
+ * out.jsonl, so a chat survives app restarts (and keeps running in the protected tmux server).
+ */
+class ChatSession(val id: String, val dir: File, private val app: Context) {
+    var name by mutableStateOf("Claude")
+    var cwd by mutableStateOf("/root")
+    var mode by mutableStateOf("default")
+    var model by mutableStateOf("")
+    var created = System.currentTimeMillis()
+    var claudeSessionId: String? = null
+        private set
+
+    val items = mutableStateListOf<ChatItem>()
+    var busy by mutableStateOf(false)
+    var thinking by mutableStateOf(false)
+    var running by mutableStateOf(false)
+    var loaded by mutableStateOf(false)
+    var turnStart by mutableLongStateOf(0L)
+    var tokens by mutableIntStateOf(0)
+    var preview by mutableStateOf("")
+    var lastActivity by mutableLongStateOf(0L)
+
+    private val outFile = File(dir, "out.jsonl")
+    private val inFile = File(dir, "in.jsonl")
+    private val metaFile = File(dir, "meta.json")
+    private val main = Handler(Looper.getMainLooper())
+    private val io = Executors.newSingleThreadExecutor()
+    @Volatile private var stopped = false
+    private var reader: Thread? = null
+
+    private val answered = HashSet<String>()
+    private val liveText = HashMap<String, TextItem>()
+    private val toolsById = HashMap<String, ToolItem>()
+    private val pendingUsers = ArrayDeque<UserItem>()
+    private var currentGen = 0
+    private var msgTokens = 0
+    private var doneTokens = 0
+    private var counter = 0
+
+    fun loadMeta() {
+        runCatching {
+            val o = JSONObject(metaFile.readText())
+            name = o.optString("name", name)
+            cwd = o.optString("cwd", cwd)
+            mode = o.optString("mode", mode)
+            created = o.optLong("created", created)
+            claudeSessionId = o.optString("sessionId").ifEmpty { null }
+        }
+    }
+
+    fun saveMeta() {
+        val o = JSONObject()
+            .put("name", name).put("cwd", cwd).put("mode", mode).put("created", created)
+            .put("sessionId", claudeSessionId ?: "")
+        io.execute { runCatching { metaFile.writeText(o.toString()) } }
+    }
+
+    // ------------------------------------------------------------------ input
+
+    fun send(text: String) {
+        val t = text.trim()
+        if (t.isEmpty()) return
+        val item = UserItem("u${System.nanoTime()}", t)
+        items.add(item)
+        pendingUsers.addLast(item)
+        busy = true
+        thinking = false
+        turnStart = System.currentTimeMillis()
+        doneTokens = 0
+        msgTokens = 0
+        tokens = 0
+        lastActivity = turnStart
+        val line = JSONObject()
+            .put("type", "user")
+            .put("message", JSONObject().put("role", "user").put("content", t))
+            .put("parent_tool_use_id", JSONObject.NULL)
+            .put("session_id", "")
+            .toString()
+        io.execute {
+            if (!isRunnerAlive()) startRunner(listOf(initializeLine(), line)) else append(line)
+        }
+    }
+
+    fun interrupt() {
+        if (!running) {
+            busy = false
+            return
+        }
+        appendAsync(control("interrupt", JSONObject()))
+    }
+
+    fun setPermissionMode(m: String) {
+        mode = m
+        saveMeta()
+        if (running) appendAsync(control("set_permission_mode", JSONObject().put("mode", m)))
+    }
+
+    fun answer(ask: AskItem, choice: String) {
+        if (ask.answer != null) return
+        val resp = JSONObject()
+        if (choice == "deny") {
+            resp.put("behavior", "deny").put("message", "The user said no.")
+        } else {
+            resp.put("behavior", "allow").put("updatedInput", ask.input)
+            if (choice == "always" && ask.suggestions != null) resp.put("updatedPermissions", ask.suggestions)
+        }
+        ask.answer = choice
+        answered.add(ask.key)
+        appendAsync(controlResponse(ask.key, resp))
+    }
+
+    /** Answers an AskUserQuestion: map of question text to the chosen label(s). */
+    fun answerQuestion(q: QuestionItem, answers: Map<String, String>) {
+        if (q.answer != null) return
+        val updated = JSONObject(q.input.toString())
+        val a = JSONObject()
+        answers.forEach { (k, v) -> a.put(k, v) }
+        updated.put("answers", a)
+        q.answer = answers.values.joinToString(" · ")
+        answered.add(q.key)
+        appendAsync(controlResponse(q.key, JSONObject().put("behavior", "allow").put("updatedInput", updated)))
+    }
+
+    fun skipQuestion(q: QuestionItem) {
+        if (q.answer != null) return
+        q.answer = "skipped"
+        answered.add(q.key)
+        appendAsync(controlResponse(q.key, JSONObject().put("behavior", "deny").put("message", "The user skipped the question.")))
+    }
+
+    /** Ends the Claude process (the chat history stays; the next message starts it again with --resume). */
+    fun stopClaude() {
+        io.execute {
+            val pid = runnerPid()
+            if (pid > 0) runCatching { android.os.Process.sendSignal(pid, 15) }
+            ChatRunner.killTmuxSession(app, this)
+        }
+    }
+
+    private fun initializeLine(): String = control("initialize", JSONObject().put("hooks", JSONObject.NULL))
+
+    private fun control(subtype: String, extra: JSONObject): String {
+        val req = JSONObject(extra.toString()).put("subtype", subtype)
+        return JSONObject().put("type", "control_request").put("request_id", "nt-${subtype}-${System.nanoTime()}")
+            .put("request", req).toString()
+    }
+
+    private fun controlResponse(requestId: String, response: JSONObject): String =
+        JSONObject().put("type", "control_response").put(
+            "response",
+            JSONObject().put("subtype", "success").put("request_id", requestId).put("response", response),
+        ).toString()
+
+    private fun appendAsync(line: String) = io.execute { append(line) }
+
+    private fun append(line: String) {
+        runCatching {
+            FileOutputStream(inFile, true).use { it.write((line + "\n").toByteArray()) }
+        }.onFailure { Logger.logStackTraceWithMessage(LOG_TAG, "append failed", it) }
+    }
+
+    private fun startRunner(lines: List<String>) {
+        val offset = if (inFile.exists()) inFile.length() else 0L
+        lines.forEach { append(it) }
+        val ok = runCatching { ChatRunner.launch(app, this, offset) }
+            .onFailure { Logger.logStackTraceWithMessage(LOG_TAG, "runner start failed", it) }.isSuccess
+        main.post {
+            if (ok) running = true
+            else {
+                busy = false
+                items.add(NoteItem("n${counter++}", "Could not start Claude. Check the Claude command in Settings › New look.", true))
+            }
+        }
+    }
+
+    fun runnerPid(): Int = runCatching { File(dir, "runner.pid").readText().trim().toInt() }.getOrDefault(-1)
+
+    fun isRunnerAlive(): Boolean {
+        val pid = runnerPid()
+        if (pid <= 0) return false
+        val cmdline = runCatching { File("/proc/$pid/cmdline").readText() }.getOrNull() ?: return false
+        return cmdline.contains("runner.sh")
+    }
+
+    fun claudeArgsResume(): String? = claudeSessionId
+
+    // ------------------------------------------------------------------ output
+
+    fun startReader() {
+        if (reader != null) return
+        stopped = false
+        reader = Thread({ readerLoop() }, "nt-chat-$id").apply { isDaemon = true; start() }
+    }
+
+    fun close() {
+        stopped = true
+        reader?.interrupt()
+        reader = null
+    }
+
+    private fun readAnswered() {
+        if (!inFile.exists()) return
+        runCatching {
+            inFile.forEachLine { l ->
+                if (l.contains("\"control_response\"")) {
+                    runCatching { answered.add(JSONObject(l).getJSONObject("response").getString("request_id")) }
+                }
+            }
+        }
+    }
+
+    private fun readerLoop() {
+        readAnswered()
+        var offset = 0L
+        var bulk = true
+        val partial = ByteArrayOutputStream()
+        val buf = ByteArray(64 * 1024)
+        while (!stopped) {
+            try {
+                val len = outFile.length()
+                if (len < offset) {
+                    offset = 0
+                    partial.reset()
+                }
+                if (len > offset) {
+                    val batch = ArrayList<JSONObject>()
+                    RandomAccessFile(outFile, "r").use { raf ->
+                        raf.seek(offset)
+                        while (true) {
+                            val n = raf.read(buf)
+                            if (n <= 0) break
+                            offset += n
+                            var start = 0
+                            for (i in 0 until n) {
+                                if (buf[i] == '\n'.code.toByte()) {
+                                    partial.write(buf, start, i - start)
+                                    val line = partial.toString("UTF-8")
+                                    partial.reset()
+                                    start = i + 1
+                                    if (bulk && line.startsWith("{\"type\":\"stream_event\"")) continue
+                                    if (line.isBlank()) continue
+                                    runCatching { batch.add(JSONObject(line)) }
+                                }
+                            }
+                            if (start < n) partial.write(buf, start, n - start)
+                        }
+                    }
+                    if (batch.isNotEmpty()) {
+                        val live = !bulk
+                        main.post { batch.forEach { handle(it, live) } }
+                    }
+                } else if (bulk) {
+                    bulk = false
+                    val alive = isRunnerAlive()
+                    main.post { finishLoad(alive) }
+                }
+                Thread.sleep(if (running || bulk) 90 else 400)
+            } catch (e: InterruptedException) {
+                return
+            } catch (e: Exception) {
+                Logger.logStackTraceWithMessage(LOG_TAG, "reader", e)
+                try { Thread.sleep(1000) } catch (ie: InterruptedException) { return }
+            }
+        }
+    }
+
+    private fun finishLoad(alive: Boolean) {
+        running = alive
+        if (!alive) {
+            busy = false
+            thinking = false
+        }
+        items.forEach {
+            if (it is AskItem && it.answer == null && (!alive || it.gen < currentGen)) it.answer = "expired"
+            if (it is QuestionItem && it.answer == null && (!alive || it.gen < currentGen)) it.answer = "expired"
+            if (it is ToolItem && !it.done && !alive) it.done = true
+        }
+        loaded = true
+    }
+
+    private fun handle(o: JSONObject, live: Boolean) {
+        lastActivity = System.currentTimeMillis()
+        when (o.optString("type")) {
+            "nt_start" -> {
+                currentGen = o.optInt("gen", currentGen + 1)
+                running = true
+            }
+            "nt_exit" -> {
+                running = false
+                busy = false
+                thinking = false
+                items.forEach {
+                    if (it is AskItem && it.answer == null) it.answer = "expired"
+                    if (it is QuestionItem && it.answer == null) it.answer = "expired"
+                    if (it is ToolItem && !it.done) it.done = true
+                }
+                val code = o.optInt("code", 0)
+                if (code != 0 && code != 143 && live) {
+                    val err = runCatching { File(dir, "err.log").readLines().takeLast(6).joinToString("\n") }.getOrDefault("")
+                    items.add(NoteItem("n${counter++}", "Claude stopped (exit $code).\n$err".trim(), true))
+                }
+            }
+            "system" -> when (o.optString("subtype")) {
+                "init" -> {
+                    val sid = o.optString("session_id")
+                    if (sid.isNotEmpty() && sid != claudeSessionId) {
+                        claudeSessionId = sid
+                        saveMeta()
+                    }
+                    model = o.optString("model", model)
+                    val pm = o.optString("permissionMode")
+                    if (pm.isNotEmpty()) mode = pm
+                }
+                "thinking_tokens" -> if (live) thinking = true
+                "compact_boundary" -> items.add(NoteItem("n${counter++}", "Conversation compacted", false))
+            }
+            "stream_event" -> if (live) handleStream(o.optJSONObject("event") ?: return)
+            "assistant" -> handleAssistant(o)
+            "user" -> handleUser(o)
+            "result" -> {
+                busy = false
+                thinking = false
+                val sub = o.optString("subtype")
+                if (o.optBoolean("is_error") || (sub.isNotEmpty() && sub != "success")) {
+                    val msg = o.optString("result").ifEmpty { sub }
+                    items.add(NoteItem("n${counter++}", msg, true))
+                }
+            }
+            "control_request" -> {
+                val req = o.optJSONObject("request") ?: return
+                if (req.optString("subtype") != "can_use_tool") return
+                val rid = o.optString("request_id")
+                if (rid.isEmpty() || items.any { it.key == rid }) return
+                val tool = req.optString("tool_name")
+                val input = req.optJSONObject("input") ?: JSONObject()
+                val item: ChatItem = if (tool == "AskUserQuestion") {
+                    QuestionItem(rid, input, currentGen)
+                } else {
+                    AskItem(rid, tool, input, req.optString("description"), req.optJSONArray("permission_suggestions"), currentGen)
+                }
+                if (rid in answered) {
+                    if (item is AskItem) item.answer = "answered"
+                    if (item is QuestionItem) item.answer = "answered"
+                }
+                items.add(item)
+            }
+        }
+    }
+
+    private fun handleStream(e: JSONObject) {
+        when (e.optString("type")) {
+            "message_start" -> {
+                streamMsgId = e.optJSONObject("message")?.optString("id") ?: ""
+                doneTokens += msgTokens
+                msgTokens = 0
+            }
+            "content_block_start" -> {
+                val block = e.optJSONObject("content_block") ?: return
+                val idx = e.optInt("index")
+                when (block.optString("type")) {
+                    "text" -> {
+                        thinking = false
+                        val item = TextItem("t$streamMsgId:$idx", streamMsgId)
+                        liveText["$streamMsgId:$idx"] = item
+                        items.add(item)
+                    }
+                    "thinking" -> thinking = true
+                    "tool_use" -> {
+                        thinking = false
+                        val tid = block.optString("id")
+                        if (tid.isNotEmpty() && !toolsById.containsKey(tid)) {
+                            val t = ToolItem(tid, block.optString("name"))
+                            toolsById[tid] = t
+                            items.add(t)
+                        }
+                    }
+                }
+            }
+            "content_block_delta" -> {
+                val d = e.optJSONObject("delta") ?: return
+                if (d.optString("type") == "text_delta") {
+                    liveText["$streamMsgId:${e.optInt("index")}"]?.let { it.text += d.optString("text") }
+                }
+            }
+            "message_delta" -> {
+                msgTokens = e.optJSONObject("usage")?.optInt("output_tokens", msgTokens) ?: msgTokens
+                tokens = doneTokens + msgTokens
+            }
+        }
+    }
+
+    private var streamMsgId = ""
+
+    private fun handleAssistant(o: JSONObject) {
+        val msg = o.optJSONObject("message") ?: return
+        val msgId = msg.optString("id")
+        val parent = o.optString("parent_tool_use_id").takeIf { it.isNotEmpty() && it != "null" }
+        val content = msg.optJSONArray("content") ?: return
+        for (i in 0 until content.length()) {
+            val block = content.optJSONObject(i) ?: continue
+            when (block.optString("type")) {
+                "text" -> {
+                    if (parent != null) continue
+                    val text = block.optString("text")
+                    val existing = items.lastOrNull { it is TextItem && it.msgId == msgId && !it.final } as TextItem?
+                    if (existing != null) {
+                        existing.text = text
+                        existing.final = true
+                    } else {
+                        items.add(TextItem("t$msgId:f$i:${counter++}", msgId).also { it.text = text; it.final = true })
+                    }
+                    text.lineSequence().lastOrNull { it.isNotBlank() }?.let { preview = it.take(80) }
+                }
+                "tool_use" -> {
+                    val tid = block.optString("id")
+                    if (parent != null) {
+                        toolsById[parent]?.let { it.steps += 1 }
+                        continue
+                    }
+                    val t = toolsById[tid] ?: ToolItem(tid, block.optString("name")).also {
+                        toolsById[tid] = it
+                        items.add(it)
+                    }
+                    t.name = block.optString("name", t.name)
+                    t.input = block.optJSONObject("input")
+                }
+            }
+        }
+    }
+
+    private fun handleUser(o: JSONObject) {
+        val msg = o.optJSONObject("message") ?: return
+        val parent = o.optString("parent_tool_use_id").takeIf { it.isNotEmpty() && it != "null" }
+        val content = msg.opt("content")
+        if (content is String) {
+            if (parent == null) confirmUser(content)
+            return
+        }
+        val arr = content as? JSONArray ?: return
+        var userText: String? = null
+        for (i in 0 until arr.length()) {
+            val b = arr.optJSONObject(i) ?: continue
+            when (b.optString("type")) {
+                "tool_result" -> {
+                    if (parent != null) continue
+                    val t = toolsById[b.optString("tool_use_id")] ?: continue
+                    t.result = resultText(b.opt("content"))
+                    t.isError = b.optBoolean("is_error")
+                    t.done = true
+                }
+                "text" -> if (parent == null) userText = (userText ?: "") + b.optString("text")
+            }
+        }
+        if (userText != null) confirmUser(userText)
+    }
+
+    private fun confirmUser(text: String) {
+        val t = text.trim()
+        if (t.isEmpty()) return
+        val pending = pendingUsers.firstOrNull { it.text == t }
+        if (pending != null) {
+            pending.pending = false
+            pendingUsers.remove(pending)
+        } else if (!t.startsWith("<")) {
+            items.add(UserItem("u${counter++}", t).also { it.pending = false })
+        }
+        busy = true
+    }
+
+    private fun resultText(c: Any?): String = when (c) {
+        is String -> c
+        is JSONArray -> buildString {
+            for (i in 0 until c.length()) {
+                val b = c.optJSONObject(i) ?: continue
+                if (b.optString("type") == "text") {
+                    if (isNotEmpty()) append('\n')
+                    append(b.optString("text"))
+                } else if (b.optString("type") == "image") {
+                    if (isNotEmpty()) append('\n')
+                    append("[image]")
+                }
+            }
+        }
+        null, JSONObject.NULL -> ""
+        else -> c.toString()
+    }
+}
+
+// ---------------------------------------------------------------------------------- runner
+
+object ChatRunner {
+    private val prefix get() = TermuxConstants.TERMUX_PREFIX_DIR_PATH
+
+    private const val RUNNER = """#!/data/data/com.termux/files/usr/bin/sh
+# NewTermux chat runner: feeds in.jsonl to Claude Code and appends its events to out.jsonl.
+D="${'$'}1"
+OFF="${'$'}{2:-0}"
+cd "${'$'}D" || exit 1
+echo ${'$'}${'$'} > runner.pid
+GEN=${'$'}(( ${'$'}(cat gen 2>/dev/null || echo 0) + 1 ))
+echo "${'$'}GEN" > gen
+printf '{"type":"nt_start","gen":%s}\n' "${'$'}GEN" >> out.jsonl
+rm -f in.fifo
+mkfifo in.fifo
+tail -c +"${'$'}((OFF + 1))" -F in.jsonl > in.fifo 2>/dev/null &
+TP=${'$'}!
+sh ./claude-cmd.sh < in.fifo >> out.jsonl 2>> err.log &
+CP=${'$'}!
+trap 'kill ${'$'}TP 2>/dev/null; kill -TERM ${'$'}CP 2>/dev/null' TERM INT HUP
+wait ${'$'}CP
+RC=${'$'}?
+kill ${'$'}TP 2>/dev/null
+wait ${'$'}CP 2>/dev/null
+rm -f in.fifo runner.pid
+printf '{"type":"nt_exit","code":%s}\n' "${'$'}RC" >> out.jsonl
+"""
+
+    private fun q(s: String) = "'" + s.replace("'", "'\\''") + "'"
+
+    /** Full shell line that starts Claude Code in data mode in the chat's folder. */
+    fun buildCommand(base: String, cwd: String, mode: String, resume: String?): String {
+        val flags = buildString {
+            append("-p --input-format stream-json --output-format stream-json --verbose")
+            append(" --include-partial-messages --replay-user-messages --permission-prompt-tool stdio")
+            append(" --allow-dangerously-skip-permissions --permission-mode ").append(q(mode))
+            if (!resume.isNullOrEmpty()) append(" --resume ").append(q(resume))
+        }
+        return if (LookSettings.isProotCommand(base)) {
+            val i = base.indexOf(" -- ")
+            val pre = base.substring(0, i)
+            val inner = base.substring(i + 4)
+            "exec $pre -- sh -c 'cd \"\$0\" 2>/dev/null; exec \"\$@\"' ${q(cwd)} $inner $flags"
+        } else {
+            "cd ${q(cwd)} 2>/dev/null; exec $base $flags"
+        }
+    }
+
+    /** Command for the classic terminal view of the same conversation. */
+    fun buildTerminalCommand(base: String, cwd: String, mode: String, resume: String?): String {
+        val flags = buildString {
+            if (mode == "bypassPermissions") append("--dangerously-skip-permissions") else append("--permission-mode ").append(q(mode))
+            if (!resume.isNullOrEmpty()) append(" --resume ").append(q(resume))
+        }
+        return if (LookSettings.isProotCommand(base)) {
+            val i = base.indexOf(" -- ")
+            "${base.substring(0, i)} -- sh -c 'cd \"\$0\" 2>/dev/null; exec \"\$@\"' ${q(cwd)} ${base.substring(i + 4)} $flags"
+        } else {
+            "(cd ${q(cwd)} 2>/dev/null; $base $flags)"
+        }
+    }
+
+    private fun env(ctx: Context): Map<String, String> =
+        HashMap(TermuxShellEnvironment().getEnvironment(ctx, false))
+
+    private fun envArray(ctx: Context): Array<String> =
+        ShellEnvironmentUtils.convertEnvironmentToEnviron(HashMap(env(ctx))).toTypedArray()
+
+    private fun tmuxName(chat: ChatSession) = "nt-chat-" + chat.id.take(8)
+
+    /** The protected tmux server used by `cc` (outside the app's cgroup), if it is running. */
+    private fun protectedTmux(ctx: Context): Boolean {
+        val tmux = File("$prefix/bin/tmux")
+        if (!tmux.exists()) return false
+        return runCatching {
+            val p = Runtime.getRuntime().exec(arrayOf(tmux.path, "-L", "cc", "has-session"), envArray(ctx))
+            p.waitFor() == 0
+        }.getOrDefault(false)
+    }
+
+    fun launch(ctx: Context, chat: ChatSession, offset: Long) {
+        val dir = chat.dir
+        File(dir, "runner.sh").writeText(RUNNER)
+        val base = LookSettings.claudeCommand(ctx)
+        File(dir, "claude-cmd.sh").writeText(buildCommand(base, chat.cwd, chat.mode, chat.claudeArgsResume()) + "\n")
+        val sh = "$prefix/bin/sh"
+        if (protectedTmux(ctx)) {
+            val cmd = "$sh ${dir.path}/runner.sh ${dir.path} $offset"
+            val p = Runtime.getRuntime().exec(
+                arrayOf("$prefix/bin/tmux", "-L", "cc", "new-session", "-d", "-s", tmuxName(chat), cmd), envArray(ctx), dir,
+            )
+            if (p.waitFor() == 0) return
+        }
+        val pb = ProcessBuilder(sh, "${dir.path}/runner.sh", dir.path, offset.toString())
+        pb.environment().clear()
+        pb.environment().putAll(env(ctx))
+        pb.directory(dir)
+        pb.redirectOutput(File("/dev/null"))
+        pb.redirectError(File(dir, "runner.log"))
+        pb.start()
+    }
+
+    fun killTmuxSession(ctx: Context, chat: ChatSession) {
+        val tmux = File("$prefix/bin/tmux")
+        if (!tmux.exists()) return
+        runCatching {
+            Runtime.getRuntime().exec(arrayOf(tmux.path, "-L", "cc", "kill-session", "-t", "=" + tmuxName(chat)), envArray(ctx)).waitFor()
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------- manager
+
+object ChatManager {
+    val chats = mutableStateListOf<ChatSession>()
+    private var root: File? = null
+    private lateinit var appContext: Context
+
+    private fun rootDir(): File = root ?: File(TermuxConstants.TERMUX_HOME_DIR_PATH, ".newtermux/chats").also { root = it }
+
+    @JvmStatic
+    fun init(ctx: Context) {
+        if (::appContext.isInitialized) return
+        appContext = ctx.applicationContext
+        val dirs = rootDir().listFiles()?.filter { File(it, "meta.json").exists() } ?: emptyList()
+        dirs.map { d -> ChatSession(d.name, d, appContext).also { it.loadMeta() } }
+            .sortedBy { it.created }
+            .forEach {
+                chats.add(it)
+                it.startReader()
+            }
+    }
+
+    @JvmStatic
+    fun get(id: String?): ChatSession? = if (id == null) null else chats.firstOrNull { it.id == id }
+
+    @JvmStatic
+    fun all(): List<ChatSession> = chats.toList()
+
+    @JvmStatic
+    fun create(ctx: Context, name: String, cwd: String): ChatSession {
+        init(ctx)
+        val id = UUID.randomUUID().toString().replace("-", "").take(16)
+        val dir = File(rootDir(), id).apply { mkdirs() }
+        val chat = ChatSession(id, dir, appContext)
+        chat.name = name.ifBlank { "Claude ${chats.size + 1}" }
+        chat.cwd = cwd
+        chat.mode = LookSettings.chatMode(ctx)
+        chat.saveMeta()
+        File(dir, "out.jsonl").createNewFile()
+        chats.add(chat)
+        chat.startReader()
+        return chat
+    }
+
+    @JvmStatic
+    fun delete(chat: ChatSession) {
+        chat.stopClaude()
+        chat.close()
+        chats.remove(chat)
+        Thread { Thread.sleep(1500); chat.dir.deleteRecursively() }.start()
+    }
+
+    @JvmStatic
+    fun mostRecent(): ChatSession? = chats.maxByOrNull { maxOf(it.lastActivity, it.created) }
+}

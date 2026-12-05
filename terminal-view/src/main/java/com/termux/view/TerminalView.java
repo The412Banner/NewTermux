@@ -527,14 +527,29 @@ public final class TerminalView extends View {
      * @param textSize the new font size, in density-independent pixels.
      */
     public void setTextSize(int textSize) {
-        mRenderer = new TerminalRenderer(textSize, mRenderer == null ? Typeface.MONOSPACE : mRenderer.mTypeface);
+        mRenderer = new TerminalRenderer(textSize, mRenderer == null ? Typeface.MONOSPACE : mRenderer.mTypeface, mLineSpacing, mSmoothBoxes);
         updateSize();
     }
 
     public void setTypeface(Typeface newTypeface) {
-        mRenderer = new TerminalRenderer(mRenderer.mTextSize, newTypeface);
+        mRenderer = new TerminalRenderer(mRenderer.mTextSize, newTypeface, mLineSpacing, mSmoothBoxes);
         updateSize();
         invalidate();
+    }
+
+    private float mLineSpacing = 1f;
+    private boolean mSmoothBoxes = false;
+
+    /** Row height factor and whether box drawing characters are drawn as shapes. */
+    public void setLookOptions(float lineSpacing, boolean smoothBoxes) {
+        if (mLineSpacing == lineSpacing && mSmoothBoxes == smoothBoxes) return;
+        mLineSpacing = lineSpacing;
+        mSmoothBoxes = smoothBoxes;
+        if (mRenderer != null) {
+            mRenderer = new TerminalRenderer(mRenderer.mTextSize, mRenderer.mTypeface, mLineSpacing, mSmoothBoxes);
+            updateSize();
+            invalidate();
+        }
     }
 
     @Override

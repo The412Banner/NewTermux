@@ -24,14 +24,36 @@ public class NewTermuxColorTheme {
     public static final String[] THEME_KEYS = {
         "default_dark", "oled_black", "dracula", "nord", "monokai",
         "gruvbox_dark", "one_dark", "catppuccin_mocha", "tokyo_night",
-        "solarized_dark", "rgui", "amber", "low_contrast", "custom"
+        "solarized_dark", "rgui", "amber", "low_contrast", "paper", "custom"
     };
 
     public static final String[] THEME_NAMES = {
         "Default Dark", "OLED Black", "Dracula", "Nord", "Monokai",
         "Gruvbox Dark", "One Dark", "Catppuccin", "Tokyo Night",
-        "Solarized Dark", "RGUI", "Amber", "Low Contrast"
+        "Solarized Dark", "RGUI", "Amber", "Low Contrast", "Paper"
     };
+
+    // Paper — light theme for the new look
+    private static final String THEME_PAPER =
+        "background=#faf8f4\n" +
+        "foreground=#25252a\n" +
+        "cursor=#2f6fdb\n" +
+        "color0=#25252a\n" +
+        "color1=#c9364f\n" +
+        "color2=#2c8a45\n" +
+        "color3=#a36a00\n" +
+        "color4=#2f6fdb\n" +
+        "color5=#7b4fc9\n" +
+        "color6=#1b8a8f\n" +
+        "color7=#d8d4cc\n" +
+        "color8=#85858e\n" +
+        "color9=#e0485f\n" +
+        "color10=#36a356\n" +
+        "color11=#b97c00\n" +
+        "color12=#4a84e8\n" +
+        "color13=#9466d8\n" +
+        "color14=#24a3a8\n" +
+        "color15=#efece6\n";
 
     // Default Termux dark — black bg, white text
     private static final String THEME_DEFAULT_DARK =
@@ -379,6 +401,7 @@ public class NewTermuxColorTheme {
             case "amber":            return THEME_AMBER;
             case "low_contrast":     return THEME_LOW_CONTRAST;
             case "solarized_dark":   return THEME_SOLARIZED_DARK;
+            case "paper":            return THEME_PAPER;
             default:                 return THEME_DEFAULT_DARK;
         }
     }

@@ -422,7 +422,7 @@ public final class ExtraKeysView extends GridLayout {
                 button.setOnTouchListener((view, event) -> {
                     switch (event.getAction()) {
                         case MotionEvent.ACTION_DOWN:
-                            view.setBackgroundColor(mButtonActiveBackgroundColor);
+                            applyKeyBackground(view, true);
                             // Start long press scheduled executors which will be stopped in next MotionEvent
                             startScheduledExecutors(view, buttonInfo, button);
                             return true;
@@ -432,23 +432,23 @@ public final class ExtraKeysView extends GridLayout {
                                 // Show popup on swipe up
                                 if (mPopupWindow == null && event.getY() < 0) {
                                     stopScheduledExecutors();
-                                    view.setBackgroundColor(mButtonBackgroundColor);
+                                    applyKeyBackground(view, false);
                                     showPopup(view, buttonInfo.getPopup());
                                 }
                                 if (mPopupWindow != null && event.getY() > 0) {
-                                    view.setBackgroundColor(mButtonActiveBackgroundColor);
+                                    applyKeyBackground(view, true);
                                     dismissPopup();
                                 }
                             }
                             return true;
 
                         case MotionEvent.ACTION_CANCEL:
-                            view.setBackgroundColor(mButtonBackgroundColor);
+                            applyKeyBackground(view, false);
                             stopScheduledExecutors();
                             return true;
 
                         case MotionEvent.ACTION_UP:
-                            view.setBackgroundColor(mButtonBackgroundColor);
+                            applyKeyBackground(view, false);
                             stopScheduledExecutors();
                             // If ACTION_UP up was not from a repetitive key or was with a key with a popup button
                             if (mLongPressCount == 0 || mPopupWindow != null) {
@@ -476,7 +476,13 @@ public final class ExtraKeysView extends GridLayout {
                 } else {
                     param.height = 0;
                 }
-                param.setMargins(0, 0, 0, 0);
+                if (mModernStyle) {
+                    int half = mModernGapPx / 2;
+                    param.setMargins(half, half, half, half);
+                    applyKeyBackground(button, false);
+                } else {
+                    param.setMargins(0, 0, 0, 0);
+                }
                 param.columnSpec = GridLayout.spec(col, GridLayout.FILL, 1.f);
                 param.rowSpec = GridLayout.spec(row, GridLayout.FILL, 1.f);
                 button.setLayoutParams(param);
@@ -487,6 +493,41 @@ public final class ExtraKeysView extends GridLayout {
     }
 
 
+
+    private boolean mModernStyle;
+    private int mModernKeyColor;
+    private int mModernKeyPressedColor;
+    private float mModernRadiusPx;
+    private int mModernGapPx;
+
+    /**
+     * Rounded keys with a gap between them (NewTermux "rounded extra keys"). Call {@link #reload}
+     * afterwards to rebuild the buttons.
+     */
+    public void setModernStyle(boolean enabled, int keyColor, int pressedColor, float radiusPx, int gapPx) {
+        mModernStyle = enabled;
+        mModernKeyColor = keyColor;
+        mModernKeyPressedColor = pressedColor;
+        mModernRadiusPx = radiusPx;
+        mModernGapPx = gapPx;
+        int pad = enabled ? gapPx / 2 : 0;
+        setPadding(pad, pad, pad, pad);
+    }
+
+    public boolean isModernStyle() {
+        return mModernStyle;
+    }
+
+    private void applyKeyBackground(View view, boolean pressed) {
+        if (!mModernStyle) {
+            view.setBackgroundColor(pressed ? mButtonActiveBackgroundColor : mButtonBackgroundColor);
+            return;
+        }
+        android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
+        bg.setCornerRadius(mModernRadiusPx);
+        bg.setColor(pressed ? mModernKeyPressedColor : mModernKeyColor);
+        view.setBackground(bg);
+    }
 
     public void onExtraKeyButtonClick(View view, ExtraKeyButton buttonInfo, MaterialButton button) {
         if (mExtraKeysViewClient != null)

@@ -262,6 +262,12 @@ public final class TerminalEmulator {
      */
     private int mScrollCounter = 0;
 
+    /** Lines moved from the main screen into the transcript since the start; never reset. Used by {@link ShellIntegration}. */
+    private long mAbsScrolled = 0;
+
+    /** Shell command marks (OSC 133) and folder (OSC 7) reported by a shell hook. */
+    public final ShellIntegration mShellIntegration = new ShellIntegration(this);
+
     /** If automatic scrolling of terminal is disabled */
     private boolean mAutoScrollDisabled;
 
@@ -346,6 +352,15 @@ public final class TerminalEmulator {
 
     public TerminalBuffer getScreen() {
         return mScreen;
+    }
+
+    /** See {@link #mAbsScrolled}. */
+    public long getAbsoluteScrollCount() {
+        return mAbsScrolled;
+    }
+
+    TerminalBuffer getMainBufferForIntegration() {
+        return mMainBuffer;
     }
 
     public boolean isAlternateBufferActive() {
@@ -2148,6 +2163,12 @@ public final class TerminalEmulator {
                 break;
             case 119: // Reset highlight color.
                 break;
+            case 7: // Current working directory as file://host/path (shell integration).
+                mShellIntegration.onCwd(textParameter);
+                break;
+            case 133: // Shell integration command marks: A prompt, B input, C output, D;exit finished.
+                mShellIntegration.onMark(textParameter);
+                break;
             default:
                 unknownParameter(value);
                 break;
@@ -2205,6 +2226,8 @@ public final class TerminalEmulator {
 
     private void scrollDownOneLine() {
         mScrollCounter++;
+        if (mScreen == mMainBuffer && mTopMargin == 0 && mBottomMargin == mRows && mLeftMargin == 0 && mRightMargin == mColumns)
+            mAbsScrolled++;
         long currentStyle = getStyle();
         if (mLeftMargin != 0 || mRightMargin != mColumns) {
             // Horizontal margin: Do not put anything into scroll history, just non-margin part of screen up.

@@ -1,0 +1,378 @@
+package com.newtermux.modern
+
+import android.app.AlertDialog
+import android.content.res.Configuration
+import android.graphics.drawable.GradientDrawable
+import android.os.Handler
+import android.os.Looper
+import android.text.InputType
+import android.view.View
+import android.view.ViewGroup
+import android.view.ViewOutlineProvider
+import android.widget.EditText
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.PopupMenu
+import android.widget.TextView
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.ViewCompositionStrategy
+import com.newtermux.cards.CardsScreen
+import com.newtermux.cards.ShellMarks
+import com.newtermux.cards.plainOutput
+import com.newtermux.chat.ChatManager
+import com.newtermux.chat.ChatRunner
+import com.newtermux.chat.ChatScreen
+import com.newtermux.chat.ChatSession
+import com.newtermux.compose.NewTermuxComposeTheme
+import com.newtermux.features.NewTermuxSettings
+import com.newtermux.look.LookColors
+import com.newtermux.look.LookSettings
+import com.termux.R
+import com.termux.app.TermuxActivity
+import com.termux.shared.termux.TermuxConstants
+import com.termux.terminal.ShellIntegration
+import com.termux.terminal.TerminalSession
+
+/**
+ * Hosts the new-look surfaces inside TermuxActivity: the Claude chat screen, the shell cards
+ * screen (both drawn over the terminal) and the landscape split pane. Also applies the terminal
+ * look settings (line spacing, smooth lines, rounded panel, rounded keys, cursor).
+ */
+class ModernHost(private val activity: TermuxActivity) {
+
+    private val splitPane: FrameLayout = activity.findViewById(R.id.nt_split_pane)
+    private val terminalContainer: FrameLayout = activity.findViewById(R.id.nt_terminal_container)
+    private val overlay: FrameLayout = activity.findViewById(R.id.nt_overlay)
+    private val cardsChip: TextView = activity.findViewById(R.id.nt_cards_chip)
+    private val handler = Handler(Looper.getMainLooper())
+    private var refreshPosted = false
+    private val cardsMode = HashMap<String, Boolean>()
+    private var lastKeysStyle: String? = null
+
+    var shownChatId by mutableStateOf<String?>(null)
+        private set
+    private var tick by mutableIntStateOf(0)
+    private var colors by mutableStateOf(LookColors.from(activity, null))
+    /** 0 nothing, 1 chat, 2 shell cards. */
+    private var overlayMode by mutableIntStateOf(0)
+
+    init {
+        ChatManager.init(activity)
+        val overlayCompose = ComposeView(activity).apply {
+            setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
+            setContent { NewTermuxComposeTheme(activity) { OverlayContent() } }
+        }
+        overlay.addView(overlayCompose, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        val splitCompose = ComposeView(activity).apply {
+            setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
+            setContent { NewTermuxComposeTheme(activity) { SplitContent() } }
+        }
+        splitPane.addView(splitCompose, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        cardsChip.setOnClickListener { activity.currentSession?.let { setCardsMode(it, true) } }
+        if (LookSettings.shellCards(activity)) ShellMarks.refreshHookFile()
+    }
+
+    @Composable
+    private fun OverlayContent() {
+        val t = tick
+        val col = colors
+        when (overlayMode) {
+            1 -> ChatManager.get(shownChatId)?.let { ChatScreen(it, col, this) }
+            2 -> activity.currentSession?.let { CardsScreen(it, col, this, t) }
+        }
+    }
+
+    @Composable
+    private fun SplitContent() {
+        val col = colors
+        @Suppress("UNUSED_VARIABLE") val t = tick
+        ChatManager.get(shownChatId)?.let { ChatScreen(it, col, this) }
+    }
+
+    // ------------------------------------------------------------------ state
+
+    fun isChatShown(): Boolean = shownChatId != null
+
+    /** True when the chat sits in the overlay (not in the landscape split pane). */
+    fun isChatCoveringTerminal(): Boolean = overlayMode == 1
+
+    fun showChat(id: String) {
+        shownChatId = id
+        refresh()
+        activity.updateSessionTabs()
+    }
+
+    fun showTerminal() {
+        if (shownChatId == null) return
+        shownChatId = null
+        refresh()
+    }
+
+    fun cardsAvailable(s: TerminalSession): Boolean {
+        if (!LookSettings.shellCards(activity)) return false
+        val e = s.emulator ?: return false
+        return e.mShellIntegration.hasMarks() && !e.isAlternateBufferActive
+    }
+
+    fun isCardsMode(s: TerminalSession): Boolean = cardsMode[s.mHandle] ?: LookSettings.cardsByDefault(activity)
+
+    fun setCardsMode(s: TerminalSession, on: Boolean) {
+        cardsMode[s.mHandle] = on
+        refresh()
+        if (!on) activity.terminalView?.requestFocus()
+    }
+
+    fun sessionLabel(s: TerminalSession): String {
+        val name = s.mSessionName
+        if (!name.isNullOrEmpty()) return name
+        val title = s.title?.trim().orEmpty()
+        if (title.isNotEmpty()) return if (title.contains("claude", true) || title.startsWith("✳")) "claude" else title.take(18)
+        return "Shell"
+    }
+
+    /** Called on every screen update of a session; refreshes at most every ~120 ms. */
+    fun onScreenUpdated(s: TerminalSession) {
+        if (s !== activity.currentSession) return
+        if (overlayMode == 0 && !LookSettings.shellCards(activity)) return
+        requestRefresh()
+    }
+
+    fun requestRefresh() {
+        if (refreshPosted) return
+        refreshPosted = true
+        handler.postDelayed({
+            refreshPosted = false
+            refresh()
+        }, 120)
+    }
+
+    fun refresh() {
+        val session = activity.currentSession
+        val newColors = LookColors.from(activity, session)
+        if (newColors != colors) colors = newColors
+        var chat = ChatManager.get(shownChatId)
+        if (shownChatId != null && chat == null) {
+            shownChatId = null
+            chat = null
+        }
+        val landscape = activity.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+        val split = chat != null && landscape && LookSettings.splitLandscape(activity)
+        splitPane.visibility = if (split) View.VISIBLE else View.GONE
+        val cards = session != null && cardsAvailable(session) && isCardsMode(session)
+        val old = overlayMode
+        overlayMode = when {
+            chat != null && !split -> 1
+            cards -> 2
+            else -> 0
+        }
+        overlay.visibility = if (overlayMode == 0) View.GONE else View.VISIBLE
+        cardsChip.visibility = if (overlayMode != 1 && overlayMode != 2 && session != null &&
+            cardsAvailable(session) && !isCardsMode(session)) View.VISIBLE else View.GONE
+        cardsChip.background = GradientDrawable().apply {
+            cornerRadius = 999f
+            setColor(colors.panel2)
+            setStroke((1 * activity.resources.displayMetrics.density).toInt(), colors.line)
+        }
+        cardsChip.setTextColor(colors.fg)
+
+        // The extra keys row belongs to the terminal; chat and cards have their own controls.
+        val vp = activity.terminalToolbarViewPager
+        if (vp != null && !NewTermuxSettings.isExtraKeysInDrawer(activity)) {
+            val want = overlayMode == 0 && NewTermuxSettings.isExtraKeysVisible(activity)
+            vp.visibility = if (want) View.VISIBLE else View.GONE
+        }
+        if (old != 0 && overlayMode == 0) activity.terminalView?.requestFocus()
+        tick++
+    }
+
+    // ------------------------------------------------------------------ look
+
+    /** Applies the terminal look settings. Called from onResume and after Settings changes. */
+    fun applyLook() {
+        val ctx = activity
+        val tv = activity.terminalView ?: return
+        tv.setLookOptions(LookSettings.lineSpacing(ctx), LookSettings.smoothLines(ctx))
+
+        // cursor style: the session client returns the override, emulators re-read it
+        activity.termuxService?.termuxSessions?.forEach { it.terminalSession?.emulator?.setCursorStyle() }
+
+        colors = LookColors.from(ctx, activity.currentSession)
+        applyPanel()
+        applyKeys()
+        refresh()
+        tv.invalidate()
+    }
+
+    private fun dp(v: Float) = (v * activity.resources.displayMetrics.density).toInt()
+
+    /** Edge space + rounded panel around the terminal. */
+    fun applyPanel() {
+        val ctx = activity
+        val panel = LookSettings.roundedPanel(ctx)
+        val edge = LookSettings.edgeDp(ctx)
+        val lp = terminalContainer.layoutParams as LinearLayout.LayoutParams
+        val m = if (panel) dp(maxOf(edge, 6).toFloat()) else dp(edge.toFloat())
+        lp.setMargins(m, if (panel) dp(4f) else 0, m, if (panel) dp(4f) else 0)
+        terminalContainer.layoutParams = lp
+        if (panel) {
+            terminalContainer.background = GradientDrawable().apply {
+                cornerRadius = dp(16f).toFloat()
+                setColor(colors.bg)
+                setStroke(dp(1f), colors.line)
+            }
+            terminalContainer.outlineProvider = ViewOutlineProvider.BACKGROUND
+            terminalContainer.clipToOutline = true
+            setTerminalInset(dp(6f))
+        } else {
+            terminalContainer.background = null
+            terminalContainer.clipToOutline = false
+            setTerminalInset(0)
+        }
+        applyWindowBackground()
+    }
+
+    private fun setTerminalInset(px: Int) {
+        val tv = activity.terminalView ?: return
+        val lp = tv.layoutParams as? FrameLayout.LayoutParams ?: return
+        if (lp.leftMargin == px && lp.topMargin == px) return
+        lp.setMargins(px, px, px, px)
+        tv.layoutParams = lp
+    }
+
+    /** Window background behind the terminal: the terminal color, or a darker frame for the rounded panel. */
+    fun applyWindowBackground() {
+        val session = activity.currentSession ?: return
+        val bg = session.emulator?.mColors?.mCurrentColors?.get(com.termux.terminal.TextStyle.COLOR_INDEX_BACKGROUND) ?: return
+        val c = LookColors.from(activity, session)
+        if (LookSettings.roundedPanel(activity)) {
+            activity.window.decorView.setBackgroundColor(c.surround)
+            (terminalContainer.background as? GradientDrawable)?.setColor(bg)
+        } else {
+            activity.window.decorView.setBackgroundColor(bg)
+        }
+    }
+
+    private fun applyKeys() {
+        val ctx = activity
+        val on = LookSettings.roundedKeys(ctx)
+        val style = "$on/${colors.keyBg}/${colors.keyPressed}"
+        val vp = activity.terminalToolbarViewPager
+        vp?.setBackgroundColor(if (on) colors.bar else 0xFF000000.toInt())
+        val ekv = activity.extraKeysView ?: return
+        if (style == lastKeysStyle) return
+        lastKeysStyle = style
+        ekv.setModernStyle(on, colors.keyBg, colors.keyPressed, dp(9f).toFloat(), dp(5f))
+        val keys = activity.termuxTerminalExtraKeys ?: return
+        ekv.reload(keys.extraKeysInfo, activity.terminalToolbarDefaultHeight)
+    }
+
+    // ------------------------------------------------------------------ chats
+
+    fun newChatDialog() {
+        val ctx = activity
+        val pad = dp(20f)
+        val box = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(pad, dp(8f), pad, 0)
+        }
+        val name = EditText(ctx).apply { hint = "Name"; inputType = InputType.TYPE_CLASS_TEXT; isSingleLine = true }
+        val dir = EditText(ctx).apply {
+            hint = "Folder"
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
+            isSingleLine = true
+            setText(LookSettings.defaultChatDir(ctx))
+        }
+        box.addView(name)
+        box.addView(dir)
+        AlertDialog.Builder(ctx)
+            .setTitle("New Claude chat")
+            .setView(box)
+            .setPositiveButton("Start") { _, _ ->
+                val chat = ChatManager.create(ctx, name.text.toString().trim(), dir.text.toString().trim().ifEmpty { LookSettings.defaultChatDir(ctx) })
+                showChat(chat.id)
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    fun showChatMenu(anchor: View, chat: ChatSession) {
+        val menu = PopupMenu(activity, anchor)
+        menu.menu.add(0, 1, 0, "Rename")
+        menu.menu.add(0, 2, 1, "Open in terminal")
+        menu.menu.add(0, 3, 2, "Stop Claude").isEnabled = chat.running
+        menu.menu.add(0, 4, 3, "Delete chat")
+        menu.setOnMenuItemClickListener {
+            when (it.itemId) {
+                1 -> renameDialog(chat)
+                2 -> openChatInTerminal(chat)
+                3 -> chat.stopClaude()
+                4 -> AlertDialog.Builder(activity)
+                    .setTitle("Delete this chat?")
+                    .setMessage("The chat history in NewTermux is removed. Claude Code keeps its own copy of the conversation.")
+                    .setPositiveButton("Delete") { _, _ -> deleteChat(chat) }
+                    .setNegativeButton("Cancel", null)
+                    .show()
+            }
+            true
+        }
+        menu.show()
+    }
+
+    private fun renameDialog(chat: ChatSession) {
+        val input = EditText(activity).apply { setText(chat.name); isSingleLine = true }
+        AlertDialog.Builder(activity)
+            .setTitle("Rename chat")
+            .setView(input)
+            .setPositiveButton("Save") { _, _ -> renameChat(chat, input.text.toString()) }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    fun renameChat(chat: ChatSession, name: String) {
+        if (name.isBlank()) return
+        chat.name = name.trim()
+        chat.saveMeta()
+        activity.updateSessionTabs()
+    }
+
+    fun deleteChat(chat: ChatSession) {
+        if (shownChatId == chat.id) shownChatId = null
+        ChatManager.delete(chat)
+        refresh()
+        activity.updateSessionTabs()
+    }
+
+    /** Continues the chat's conversation in a normal terminal session (Claude Code's own screen). */
+    fun openChatInTerminal(chat: ChatSession) {
+        chat.stopClaude()
+        val cmd = ChatRunner.buildTerminalCommand(LookSettings.claudeCommand(activity), chat.cwd, chat.mode, chat.claudeSessionId)
+        shownChatId = null
+        refresh()
+        activity.termuxTerminalSessionClient?.addNewSession(false, chat.name)
+        val session = activity.currentSession ?: return
+        cardsMode[session.mHandle] = false
+        handler.postDelayed({ session.write(cmd + "\r") }, 1200)
+        activity.updateSessionTabs()
+    }
+
+    /** Sends a failed command card to Claude. */
+    fun askClaude(block: ShellIntegration.Block) {
+        val out = plainOutput(block).lines().takeLast(60).joinToString("\n")
+        val msg = buildString {
+            append("This command failed")
+            block.cwd?.let { append(" in ").append(it) }
+            append(" (exit ").append(block.exitCode ?: "?").append("):\n\n```\n$ ").append(block.command).append('\n')
+            append(out).append("\n```\n\nWhat went wrong and how do I fix it?")
+        }
+        val chat = ChatManager.mostRecent() ?: ChatManager.create(activity, "", LookSettings.defaultChatDir(activity))
+        showChat(chat.id)
+        chat.send(msg)
+    }
+
+    fun homePath(): String = TermuxConstants.TERMUX_HOME_DIR_PATH
+}

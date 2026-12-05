@@ -122,6 +122,7 @@ public class TermuxTerminalSessionActivityClient extends TermuxTerminalSessionCl
 
         if (mActivity.getCurrentSession() == changedSession) mActivity.getTerminalView().onScreenUpdated();
         mActivity.notifyPipUpdate(changedSession);
+        if (mActivity.getModernHost() != null) mActivity.getModernHost().onScreenUpdated(changedSession);
     }
 
     @Override
@@ -261,6 +262,8 @@ public class TermuxTerminalSessionActivityClient extends TermuxTerminalSessionCl
 
     @Override
     public Integer getTerminalCursorStyle() {
+        Integer override = com.newtermux.look.LookSettings.cursorStyleOverride(mActivity);
+        if (override != null) return override;
         return mActivity.getProperties().getTerminalCursorStyle();
     }
 
@@ -306,6 +309,7 @@ public class TermuxTerminalSessionActivityClient extends TermuxTerminalSessionCl
         checkAndScrollToSession(session);
         updateBackgroundColor();
         mActivity.updateSessionTabs();
+        if (mActivity.getModernHost() != null) mActivity.getModernHost().requestRefresh();
     }
 
     void notifyOfSessionChange() {
@@ -535,7 +539,7 @@ public class TermuxTerminalSessionActivityClient extends TermuxTerminalSessionCl
                 mActivity.getTerminalView().onScreenUpdated();
             }
 
-            final Typeface newTypeface = (fontFile.exists() && fontFile.length() > 0) ? Typeface.createFromFile(fontFile) : Typeface.MONOSPACE;
+            final Typeface newTypeface = com.newtermux.look.LookSettings.typeface(mActivity, fontFile);
             mActivity.getTerminalView().setTypeface(newTypeface);
         } catch (Exception e) {
             Logger.logStackTraceWithMessage(LOG_TAG, "Error in checkForFontAndColors()", e);
@@ -547,6 +551,7 @@ public class TermuxTerminalSessionActivityClient extends TermuxTerminalSessionCl
         TerminalSession session = mActivity.getCurrentSession();
         if (session != null && session.getEmulator() != null) {
             mActivity.getWindow().getDecorView().setBackgroundColor(session.getEmulator().mColors.mCurrentColors[TextStyle.COLOR_INDEX_BACKGROUND]);
+            if (mActivity.getModernHost() != null) mActivity.getModernHost().applyWindowBackground();
         }
     }
 

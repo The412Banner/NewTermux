@@ -1,5 +1,32 @@
 # NewTermux Progress Log
 
+## 2026-12-04 — New look: terminal look + Claude chat + shell cards + landscape split (feature/new-look, IN PROGRESS, not device-tested)
+
+- Why: user wants sessions to look modern ("like a chat session"), picked A (cleaner terminal) + C (Claude
+  chat screen, and command cards for normal shell sessions) + landscape split after HTML mock-ups
+  (/sdcard/Download/NewTermux-new-look-mockups.html). User: build all of it on one branch, one APK to test at
+  the end; leave ChaliceChore's PRs #24-#27 for now.
+- Plan / built (first commit):
+  - terminal-view: TerminalRenderer line spacing (row height factor, glyph centred, cursor on glyph area) +
+    smooth box drawing (light/heavy/dashed lines, rounded corners, diagonals, block elements, ⎿; double lines
+    stay font glyphs). TerminalView.setLookOptions().
+  - terminal-emulator: OSC 133 (A/B/C;cmdline_url/D;exit) + OSC 7 parsed into ShellIntegration (command
+    blocks with styled output captured from the buffer; absolute row counter mAbsScrolled).
+  - termux-shared: ExtraKeysView.setModernStyle() (rounded keys with gaps).
+  - app: com.newtermux.look (LookSettings prefs `newtermux_look`, LookColors, NewLookScreen in Settings),
+    com.newtermux.modern.ModernHost (chat/cards overlay over the terminal, split pane, cards chip, look apply),
+    com.newtermux.chat (Claude Code in stream-json mode via runner.sh: in.jsonl -> claude -> out.jsonl, runs in
+    the protected `tmux -L cc` server when it exists; tool cards, permission Allow/Always/Deny, AskUserQuestion,
+    mode switch, Stop = interrupt, open in terminal = `--resume`), com.newtermux.cards (CardsScreen, zsh hook
+    ~/.config/newtermux/shell-marks.zsh + one marked line in ~/.zshrc only when the user turns cards on).
+  - Fonts JetBrains Mono 2.304 + Fira Code 6.2 bundled with their OFL licence files (assets/fonts).
+  - Paper (light) terminal theme added to the theme list.
+  - New chat: long-press + . Chat tabs in the status line and the preview row.
+- Protocol checked live on the Pocket FIT (Claude Code 2.1.337, haiku test runs): control_request
+  can_use_tool -> control_response allow/deny works, set_permission_mode works, init carries session_id.
+- Resume: branch feature/new-look in /root/work/NewTermux-newlook (FIT). Next = CI build, fix compile errors,
+  then stage ONE APK and ask the user before installing.
+
 ## 2026-11-22 — NewTermux 2.0.2 RELEASED (stable, Latest)
 
 - main Build 45085514935 on the release-cut 9d4f08f9: attempt 1 apt-android-5 failed with Maven Central

@@ -226,6 +226,9 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
     private ImageButton mBtnRootToggle;
     private LinearLayout mSessionPipContainer;
     private LinearLayout mStatusTabsContainer;
+
+    /** Claude chat, shell cards, landscape split and terminal look (see com.newtermux.modern). */
+    private com.newtermux.modern.ModernHost mModernHost;
     private boolean mStatusLineMode = false;
     private boolean mSystemBarsHidden = false;
     // Toolbar button layout params saved while the buttons live in the status line
@@ -347,6 +350,13 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
 
         setupNewTermuxFeatures();
 
+        try {
+            mModernHost = new com.newtermux.modern.ModernHost(this);
+        } catch (Throwable t) {
+            Logger.logStackTraceWithMessage(LOG_TAG, "New look setup failed", t);
+            mModernHost = null;
+        }
+
         registerForContextMenu(mTerminalView);
 
         FileReceiverActivity.updateFileReceiverActivityComponentsState(this);
@@ -448,6 +458,7 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
         UpdateUi.onResume(this);
         if (mTermuxTerminalSessionActivityClient != null)
             mTermuxTerminalSessionActivityClient.checkForFontAndColors();
+        if (mModernHost != null) mModernHost.applyLook();
 
         // One-time nudge to allowlist NewTermux from battery optimization / Doze, so the keep-alive
         // foreground service actually survives backgrounding. Gated: only shows if keep-alive is on,
@@ -908,9 +919,27 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
         ImageButton btnNewSession = findViewById(R.id.btn_new_session);
         if (btnNewSession != null) {
             btnNewSession.setOnClickListener(v -> {
+                if (mModernHost != null) mModernHost.showTerminal();
                 if (mTermuxTerminalSessionActivityClient != null) {
                     mTermuxTerminalSessionActivityClient.addNewSession(false, null);
                 }
+            });
+            btnNewSession.setOnLongClickListener(v -> {
+                android.widget.PopupMenu menu = new android.widget.PopupMenu(this, v);
+                menu.getMenu().add(0, 1, 0, "New terminal");
+                menu.getMenu().add(0, 2, 1, "New Claude chat");
+                menu.setOnMenuItemClickListener(item -> {
+                    if (item.getItemId() == 1) {
+                        if (mModernHost != null) mModernHost.showTerminal();
+                        if (mTermuxTerminalSessionActivityClient != null)
+                            mTermuxTerminalSessionActivityClient.addNewSession(false, null);
+                    } else if (mModernHost != null) {
+                        mModernHost.newChatDialog();
+                    }
+                    return true;
+                });
+                menu.show();
+                return true;
             });
         }
 
@@ -1018,6 +1047,7 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
             wrapper.addView(pip);
 
             wrapper.setOnClickListener(v -> {
+                if (mModernHost != null) mModernHost.showTerminal();
                 if (mTermuxTerminalSessionActivityClient != null) {
                     mTermuxTerminalSessionActivityClient.setCurrentSession(session);
                     updateSessionTabs();
@@ -1032,6 +1062,7 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
             mSessionPipContainer.addView(wrapper);
         }
 
+        addChatPips(pipWidthPx, pipHeightPx, marginPx, labelGapPx);
         updateStatusLineTabs(sessions, currentSession);
         DeckBridge.notifyChanged();
     }
@@ -1044,35 +1075,37 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
         mStatusTabsContainer.removeAllViews();
         float density = getResources().getDisplayMetrics().density;
         int accent = NewTermuxTheme.getAccentColor(this);
+        boolean chips = com.newtermux.look.LookSettings.tabChips(this);
         int onAccent = androidx.core.graphics.ColorUtils.calculateLuminance(accent) > 0.5 ? 0xFF1B1029 : 0xFFFFFFFF;
         View activeTab = null;
 
         for (int i = 0; i < sessions.size(); i++) {
             TerminalSession session = sessions.get(i).getTerminalSession();
-            boolean active = session == currentSession;
+            boolean active = session == currentSession && (mModernHost == null || !mModernHost.isChatCoveringTerminal());
             String name = (session.mSessionName != null && !session.mSessionName.isEmpty())
                     ? session.mSessionName : "#" + (i + 1);
 
             TextView tab = new TextView(this);
-            tab.setText((i + 1) + ":" + name);
-            tab.setTypeface(android.graphics.Typeface.MONOSPACE);
+            if (chips && mModernHost != null) {
+                tab.setText(mModernHost.sessionLabel(session));
+            } else {
+                tab.setText((i + 1) + ":" + name);
+            }
+            tab.setTypeface(chips ? android.graphics.Typeface.DEFAULT : android.graphics.Typeface.MONOSPACE);
             tab.setTextSize(13f);
             tab.setMaxLines(1);
             tab.setMaxWidth((int) (180 * density));
             tab.setEllipsize(android.text.TextUtils.TruncateAt.END);
             tab.setGravity(Gravity.CENTER);
             tab.setPadding((int) (10 * density), 0, (int) (10 * density), 0);
-            tab.setTextColor(active ? onAccent : 0xFFCFC6DD);
-            android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
-            bg.setCornerRadius(6 * density);
-            bg.setColor(active ? accent : 0x00000000);
-            tab.setBackground(bg);
+            styleStatusTab(tab, active, chips, accent, onAccent, density);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.WRAP_CONTENT, (int) (30 * density));
             lp.setMarginEnd((int) (4 * density));
             tab.setLayoutParams(lp);
 
             tab.setOnClickListener(v -> {
+                if (mModernHost != null) mModernHost.showTerminal();
                 if (mTermuxTerminalSessionActivityClient != null) {
                     mTermuxTerminalSessionActivityClient.setCurrentSession(session);
                     updateSessionTabs();
@@ -1087,12 +1120,114 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
             if (active) activeTab = tab;
         }
 
+        // Claude chats after the terminal sessions
+        if (mModernHost != null) {
+            for (com.newtermux.chat.ChatSession chat : com.newtermux.chat.ChatManager.all()) {
+                boolean active = chat.getId().equals(mModernHost.getShownChatId());
+                TextView tab = new TextView(this);
+                tab.setText("\u2733 " + chat.getName());
+                tab.setTypeface(chips ? android.graphics.Typeface.DEFAULT : android.graphics.Typeface.MONOSPACE);
+                tab.setTextSize(13f);
+                tab.setMaxLines(1);
+                tab.setMaxWidth((int) (180 * density));
+                tab.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                tab.setGravity(Gravity.CENTER);
+                tab.setPadding((int) (10 * density), 0, (int) (10 * density), 0);
+                styleStatusTab(tab, active, chips, accent, onAccent, density);
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.WRAP_CONTENT, (int) (30 * density));
+                lp.setMarginEnd((int) (4 * density));
+                tab.setLayoutParams(lp);
+                tab.setOnClickListener(v -> mModernHost.showChat(chat.getId()));
+                tab.setOnLongClickListener(v -> {
+                    mModernHost.showChatMenu(v, chat);
+                    return true;
+                });
+                mStatusTabsContainer.addView(tab);
+                if (active) activeTab = tab;
+            }
+        }
+
         // Keep the current tab in view when there are more tabs than fit
         if (activeTab != null && mStatusTabsContainer.getParent() instanceof android.widget.HorizontalScrollView) {
             final View tabToShow = activeTab;
             final android.widget.HorizontalScrollView scroll = (android.widget.HorizontalScrollView) mStatusTabsContainer.getParent();
             scroll.post(() -> scroll.smoothScrollTo(Math.max(0, tabToShow.getLeft() - tabToShow.getWidth()), 0));
         }
+    }
+
+    /** Status line tab look: the old filled box, or a rounded chip ("Session tab chips" setting). */
+    private void styleStatusTab(TextView tab, boolean active, boolean chips, int accent, int onAccent, float density) {
+        android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
+        if (chips) {
+            bg.setCornerRadius(999f);
+            bg.setColor(active ? androidx.core.graphics.ColorUtils.setAlphaComponent(accent, 0x40) : 0x00000000);
+            if (active) bg.setStroke((int) Math.max(1, density), androidx.core.graphics.ColorUtils.setAlphaComponent(accent, 0x90));
+            tab.setTextColor(active ? 0xFFFFFFFF : 0xFFA9A3B5);
+        } else {
+            bg.setCornerRadius(6 * density);
+            bg.setColor(active ? accent : 0x00000000);
+            tab.setTextColor(active ? onAccent : 0xFFCFC6DD);
+        }
+        tab.setBackground(bg);
+    }
+
+    /** Claude chats in the session preview row (Standard layout). */
+    private void addChatPips(int pipWidthPx, int pipHeightPx, int marginPx, int labelGapPx) {
+        if (mModernHost == null || mSessionPipContainer == null) return;
+        int accent = NewTermuxTheme.getAccentColor(this);
+        float density = getResources().getDisplayMetrics().density;
+        for (com.newtermux.chat.ChatSession chat : com.newtermux.chat.ChatManager.all()) {
+            boolean active = chat.getId().equals(mModernHost.getShownChatId());
+            LinearLayout wrapper = new LinearLayout(this);
+            wrapper.setOrientation(LinearLayout.VERTICAL);
+            wrapper.setGravity(Gravity.CENTER_HORIZONTAL);
+            LinearLayout.LayoutParams wrapperLp = new LinearLayout.LayoutParams(pipWidthPx, LinearLayout.LayoutParams.WRAP_CONTENT);
+            wrapperLp.setMarginEnd(marginPx);
+            wrapper.setLayoutParams(wrapperLp);
+
+            TextView nameLabel = new TextView(this);
+            nameLabel.setText("\u2733 " + chat.getName());
+            nameLabel.setTextSize(10f);
+            nameLabel.setTextColor(0xFFAAAAAA);
+            nameLabel.setMaxLines(1);
+            nameLabel.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            nameLabel.setGravity(Gravity.CENTER_HORIZONTAL);
+            LinearLayout.LayoutParams nameLp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            nameLp.bottomMargin = labelGapPx;
+            nameLabel.setLayoutParams(nameLp);
+            wrapper.addView(nameLabel);
+
+            TextView box = new TextView(this);
+            String preview = chat.getPreview();
+            box.setText(preview.isEmpty() ? "Claude" : preview);
+            box.setTextSize(8f);
+            box.setTextColor(0xFFCCCCCC);
+            box.setMaxLines(4);
+            box.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            int p = (int) (4 * density);
+            box.setPadding(p, p, p, p);
+            android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
+            bg.setCornerRadius(6 * density);
+            bg.setColor(0xFF1E1E22);
+            bg.setStroke((int) Math.max(1, density * (active ? 2 : 1)), active ? accent : 0xFF3A3A40);
+            box.setBackground(bg);
+            box.setLayoutParams(new LinearLayout.LayoutParams(pipWidthPx, pipHeightPx));
+            wrapper.addView(box);
+
+            wrapper.setOnClickListener(v -> mModernHost.showChat(chat.getId()));
+            wrapper.setOnLongClickListener(v -> {
+                mModernHost.showChatMenu(v, chat);
+                return true;
+            });
+            mSessionPipContainer.addView(wrapper);
+        }
+    }
+
+    /** New-look host (chat, cards, terminal look); null if it failed to start. */
+    public com.newtermux.modern.ModernHost getModernHost() {
+        return mModernHost;
     }
 
     private void toggleDrawer(int gravity) {
@@ -1116,6 +1251,7 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
         // configChanges includes orientation, so the activity is not recreated on rotation
         if (mIsInvalidState) return;
         applyLayoutMode(newConfig.orientation);
+        if (mModernHost != null) mModernHost.refresh();
     }
 
     private void applyLayoutMode(int orientation) {
@@ -1185,6 +1321,7 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
 
     public void switchToSession(TerminalSession session) {
         if (mTermuxTerminalSessionActivityClient == null || session == null) return;
+        if (mModernHost != null) mModernHost.showTerminal();
         mTermuxTerminalSessionActivityClient.setCurrentSession(session);
         updateSessionTabs();
     }

@@ -105,7 +105,7 @@ class SettingsActivity : AppCompatActivity() {
 }
 
 private enum class Route {
-    ROOT, BACKUP, FEATURES, TEXT_EXPANSION, UPDATES,
+    ROOT, BACKUP, FEATURES, TEXT_EXPANSION, UPDATES, NEW_LOOK,
     TERMUX, TERMINAL_IO, TERMINAL_VIEW, DEBUGGING,
     PLUGIN_API, PLUGIN_FLOAT, PLUGIN_TASKER, PLUGIN_WIDGET,
 }
@@ -124,6 +124,7 @@ private fun SettingsRoot(activity: Activity) {
         Route.FEATURES -> FeaturesScreen(activity, onBack = { pop() })
         Route.TEXT_EXPANSION -> TextExpansionScreen(onBack = { pop() })
         Route.UPDATES -> UpdatesScreen(activity, onBack = { pop() })
+        Route.NEW_LOOK -> com.newtermux.look.NewLookScreen(onBack = { pop() })
         Route.TERMUX -> TermuxScreen(onBack = { pop() }, onNav = { push(it) })
         Route.TERMINAL_IO -> TerminalIOScreen(onBack = { pop() })
         Route.TERMINAL_VIEW -> TerminalViewScreen(onBack = { pop() })
@@ -269,6 +270,7 @@ private fun RootScreen(activity: Activity, onBack: () -> Unit, onNav: (Route) ->
         Column(modifier = mod) {
             NavRow("Updates", "Version ${UpdateManager.installedVersionName()} · check for new releases") { onNav(Route.UPDATES) }
             NavRow("Appearance", "Accent color, UI theme and layout") { launch(ThemePickerActivity::class.java) }
+            NavRow("New look", "Terminal look, shell cards, Claude chat") { onNav(Route.NEW_LOOK) }
             NavRow("Package Manager", "Browse, search and install packages") { launch(PackageManagerActivity::class.java) }
             NavRow("SSH Manager", "Save and connect to multiple SSH servers") { launch(SshManagerActivity::class.java) }
             NavRow("File Manager", "Browse, edit, and manage files in your Termux home") { launch(FileManagerActivity::class.java) }

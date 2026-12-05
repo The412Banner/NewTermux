@@ -1,0 +1,131 @@
+package com.newtermux.modern
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.newtermux.look.LookColors
+import kotlin.math.cos
+import kotlin.math.sin
+
+fun c(argb: Int) = Color(argb)
+
+val Mono = FontFamily.Monospace
+
+/** Eight-armed mark used for Claude chats. */
+@Composable
+fun ClaudeMark(color: Color, modifier: Modifier = Modifier.size(16.dp)) {
+    Canvas(modifier) {
+        val r = size.minDimension / 2f
+        val center = Offset(size.width / 2f, size.height / 2f)
+        val w = size.minDimension * 0.14f
+        for (i in 0 until 4) {
+            val a = Math.PI * i / 4.0
+            val dx = (cos(a) * r * 0.92).toFloat()
+            val dy = (sin(a) * r * 0.92).toFloat()
+            drawLine(color, Offset(center.x - dx, center.y - dy), Offset(center.x + dx, center.y + dy), strokeWidth = w, cap = StrokeCap.Round)
+        }
+    }
+}
+
+@Composable
+fun ClaudeAvatar(size: Dp = 28.dp) {
+    Box(
+        Modifier.size(size).clip(RoundedCornerShape(9.dp)).background(Color(LookColors.CLAUDE_ORANGE)),
+        contentAlignment = Alignment.Center,
+    ) { ClaudeMark(Color.White, Modifier.size(size * 0.56f)) }
+}
+
+@Composable
+fun Pill(
+    text: String,
+    colors: LookColors,
+    modifier: Modifier = Modifier,
+    icon: ImageVector? = null,
+    tint: Color? = null,
+    onClick: (() -> Unit)? = null,
+) {
+    val fg = tint ?: c(colors.dim)
+    val bg = if (tint != null) tint.copy(alpha = 0.14f) else c(colors.panel2)
+    Row(
+        modifier.clip(RoundedCornerShape(50)).background(bg)
+            .let { if (onClick != null) it.clickable(onClick = onClick) else it }
+            .padding(horizontal = 10.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        if (icon != null) Icon(icon, null, tint = fg, modifier = Modifier.size(13.dp))
+        Text(text, color = fg, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+    }
+}
+
+/** Two-way switch like "Chat | Terminal". */
+@Composable
+fun SegToggle(left: String, right: String, rightSelected: Boolean, colors: LookColors, onSelect: (Boolean) -> Unit) {
+    Row(
+        Modifier.clip(RoundedCornerShape(10.dp)).background(c(colors.panel2)).padding(3.dp),
+    ) {
+        listOf(false to left, true to right).forEach { (isRight, label) ->
+            val on = isRight == rightSelected
+            Box(
+                Modifier.clip(RoundedCornerShape(8.dp))
+                    .background(if (on) c(colors.bg) else Color.Transparent)
+                    .clickable { onSelect(isRight) }
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+            ) {
+                Text(label, color = if (on) c(colors.fg) else c(colors.dim), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            }
+        }
+    }
+}
+
+@Composable
+fun SmallButton(
+    text: String,
+    colors: LookColors,
+    primary: Boolean = false,
+    icon: ImageVector? = null,
+    bg: Color? = null,
+    onClick: () -> Unit,
+) {
+    val back = bg ?: if (primary) c(colors.accent) else c(colors.panel2)
+    val fore = if (bg != null || primary) (if (primary && bg == null) c(colors.onAccent) else Color.White) else c(colors.fg)
+    Row(
+        Modifier.clip(RoundedCornerShape(10.dp)).background(back).clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        if (icon != null) Icon(icon, null, tint = fore, modifier = Modifier.size(14.dp))
+        Text(text, color = fore, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+    }
+}
+
+@Composable
+fun IconCircle(icon: ImageVector, bg: Color, fg: Color, size: Dp = 38.dp, onClick: () -> Unit) {
+    Box(
+        Modifier.size(size).clip(CircleShape).background(bg).clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) { Icon(icon, null, tint = fg, modifier = Modifier.size(size * 0.5f)) }
+}
