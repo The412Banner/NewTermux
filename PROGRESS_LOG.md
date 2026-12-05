@@ -1,5 +1,11 @@
 # NewTermux Progress Log
 
+## 2026-12-05 — v2.1.0 release screenshots (main, docs)
+- User: add screenshots of the new chats, menus and features to the release.
+- Made on the Pocket FIT in a clean Demo chat (neutral prompts) and a cleared terminal session (no system-info banner: it shows the IP and weather location); every image checked for private data; the picture-chooser shot cropped to the dialog (the chat behind it showed the time zone); "/" list cropped above the keyboard; all resized to half size.
+- 10 images committed to main as docs/screenshots/2.1.0/ (e4555f5); the v2.1.0 release notes got a Screenshots table (raw links pinned to e4555f5). Release stays Latest.
+- Cleanup: Demo chat deleted (⋮ › Delete chat), the extra terminal session closed, raw screenshots removed.
+
 ## 2026-12-05 — v2.1.0 stable released (main, Latest)
 - User: "merge it" (chat avatars) → backup refs/backup/20261205/main-before-chat-avatars = 5316506; main fast-forwarded to 0d6b119; main CI 47557132907 green.
 - User: "then release a new stable" → release-cut b1229621 "Release 2.1.0 (versionCode 33)", main CI 47557611131 green; annotated tag v2.1.0 → b122962163b0d4a389f87f84bd6fc60f18c5e5fb; release run 47557986519 green; 10 APKs; not a pre-release; GitHub latest = v2.1.0 (2.0.2 no longer Latest).
