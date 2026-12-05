@@ -50,6 +50,12 @@
 - User: chats must be automatic + '+' must open a terminal -> old chat switched live to bypass (control request);
   51f40b4 cards_default=false + mode pill follows Claude; 3ebc7ee pinch-zoom text in chat/cards. Installed 00:41,
   user: all working.
+- 00:50 this conversation handed off into a chat ("NewTermux new look", --resume, history imported), protected.
+- Later fixes (all device/user-proven on the FIT): 12463c8 per-chat/session scroll memory + jump-to-newest
+  button; 1de66b7 real Markdown tables + images in replies (![alt](/path), proot paths resolved) + tool-result
+  image previews + CHAT_HINT system prompt; 0e808a1 Save button in the image viewer (MediaStore
+  Pictures/NewTermux); a950c57 + 61a5b44 typing after an app switch: Termux focused the TerminalView hidden
+  behind the chat -> covered terminal locked (non-focusable) + input box focused once the window has focus.
 - Resume: open = fresh-install setup (visible New chat, Set up Claude; install route + defaults = user picks),
   fold permission question into its tool card, held cross-session messages in chats. Merge/release = user word. After install: Settings > New look (Use new look / Shell cards /
   Claude chat), long-press + for a new chat. Check logcat for FATAL (com.termux) after each step.
