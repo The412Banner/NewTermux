@@ -1,5 +1,9 @@
 # NewTermux Progress Log
 
+## 2026-12-05 — Pocket FIT updated to 2.1.0 with the in-app updater (device-proven)
+- User picked the in-app updater. Settings › Updates › Check now found v2.1.0 (from 2.1.0-pre.1+c30106b, 52.2 MB, highlights from the release notes) → Update now → download + SHA-256 check → Android installer → Update, 14:44 EST.
+- Result: versionName 2.1.0, versionCode 33, installed APK sha256 0c6fd00d… = the GitHub release digest; NewTermux reopened, no crashes; the protected chat kept running.
+
 ## 2026-12-05 — v2.1.0 release screenshots (main, docs)
 - User: add screenshots of the new chats, menus and features to the release.
 - Made on the Pocket FIT in a clean Demo chat (neutral prompts) and a cleared terminal session (no system-info banner: it shows the IP and weather location); every image checked for private data; the picture-chooser shot cropped to the dialog (the chat behind it showed the time zone); "/" list cropped above the keyboard; all resized to half size.
