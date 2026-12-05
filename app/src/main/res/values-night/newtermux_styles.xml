@@ -31,7 +31,9 @@
         <item name="termuxActivityDrawerImageTint">@color/nt_on_surface</item>
         <item name="extraKeysButtonTextColor">@color/nt_terminal_fg</item>
         <item name="extraKeysButtonActiveTextColor">@color/nt_primary</item>
-        <item name="extraKeysButtonBackgroundColor">@color/nt_terminal_bg</item>
+        <!-- Transparent: ExtraKeysView paints this colour on a key once it is pressed, while keys never
+             pressed stay transparent. Any other colour leaves pressed keys looking different. -->
+        <item name="extraKeysButtonBackgroundColor">@android:color/transparent</item>
         <item name="extraKeysButtonActiveBackgroundColor">@color/nt_surface_variant</item>
     </style>
 
