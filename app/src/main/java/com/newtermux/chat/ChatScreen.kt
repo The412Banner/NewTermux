@@ -96,6 +96,7 @@ import com.newtermux.modern.ModernHost
 import com.newtermux.modern.Pill
 import com.newtermux.modern.SegToggle
 import com.newtermux.modern.SmallButton
+import com.newtermux.modern.StickToBottom
 import com.newtermux.modern.c
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -140,26 +141,8 @@ fun ChatScreen(chat: ChatSession, colors: LookColors, host: ModernHost) {
 
         // ---- messages
         val listState = rememberLazyListState()
-        val atBottom by remember {
-            derivedStateOf {
-                val info = listState.layoutInfo
-                val last = info.visibleItemsInfo.lastOrNull()
-                last == null || last.index >= info.totalItemsCount - 2
-            }
-        }
         val lastLen = (chat.items.lastOrNull() as? TextItem)?.text?.length ?: 0
-        LaunchedEffect(chat.items.size, lastLen, chat.busy) {
-            if (atBottom) {
-                val n = listState.layoutInfo.totalItemsCount
-                if (n > 0) listState.scrollToItem(n - 1)
-            }
-        }
-        LaunchedEffect(chat.loaded) {
-            if (chat.loaded) {
-                val n = listState.layoutInfo.totalItemsCount
-                if (n > 0) listState.scrollToItem(n - 1)
-            }
-        }
+        StickToBottom(listState, chat.items.size, lastLen, chat.busy, chat.loaded)
         LazyColumn(
             Modifier.weight(1f).fillMaxWidth(),
             state = listState,

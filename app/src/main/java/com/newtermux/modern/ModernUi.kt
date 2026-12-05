@@ -12,7 +12,16 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -30,6 +39,34 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 fun c(argb: Int) = Color(argb)
+
+/**
+ * Keeps a list pinned to its end while the user is at the bottom: follows new content and size
+ * changes (the soft keyboard opening shrinks the list). Scrolling up releases it.
+ */
+@Composable
+fun StickToBottom(listState: LazyListState, vararg keys: Any?) {
+    var stick by remember { mutableStateOf(true) }
+    LaunchedEffect(listState) {
+        snapshotFlow { listState.isScrollInProgress }.collect { scrolling ->
+            if (!scrolling) stick = !listState.canScrollForward
+        }
+    }
+    LaunchedEffect(*keys) { if (stick) scrollToEnd(listState) }
+    LaunchedEffect(listState) {
+        snapshotFlow { listState.layoutInfo.viewportSize.height }
+            .distinctUntilChanged()
+            .collect { if (stick) scrollToEnd(listState) }
+    }
+}
+
+suspend fun scrollToEnd(state: LazyListState) {
+    val n = state.layoutInfo.totalItemsCount
+    if (n > 0) {
+        state.scrollToItem(n - 1)
+        state.scrollBy(1_000_000f)
+    }
+}
 
 val Mono = FontFamily.Monospace
 

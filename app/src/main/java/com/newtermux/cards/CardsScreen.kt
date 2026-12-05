@@ -68,6 +68,7 @@ import com.newtermux.modern.Mono
 import com.newtermux.modern.ModernHost
 import com.newtermux.modern.SegToggle
 import com.newtermux.modern.SmallButton
+import com.newtermux.modern.StickToBottom
 import com.newtermux.modern.c
 import com.termux.shared.termux.TermuxConstants
 import com.termux.terminal.ShellIntegration
@@ -137,23 +138,7 @@ fun CardsScreen(session: TerminalSession, colors: LookColors, host: ModernHost, 
 
         // ---- cards
         val listState = rememberLazyListState()
-        val atBottom by remember {
-            derivedStateOf {
-                val info = listState.layoutInfo
-                val last = info.visibleItemsInfo.lastOrNull()
-                last == null || last.index >= info.totalItemsCount - 2
-            }
-        }
-        LaunchedEffect(si.version, running.size) {
-            if (atBottom) {
-                val n = listState.layoutInfo.totalItemsCount
-                if (n > 0) listState.scrollToItem(n - 1)
-            }
-        }
-        LaunchedEffect(session.mHandle) {
-            val n = listState.layoutInfo.totalItemsCount
-            if (n > 0) listState.scrollToItem(n - 1)
-        }
+        StickToBottom(listState, si.version, running.size, session.mHandle)
         LazyColumn(
             Modifier.weight(1f).fillMaxWidth(),
             state = listState,
