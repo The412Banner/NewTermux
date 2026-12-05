@@ -1,5 +1,11 @@
 # NewTermux Progress Log
 
+## 2026-12-05 — Chat: offline queue (feature/new-look, building)
+- Device: menu outline/dividers (ff57874) user-proven 03:0x EST ("better it worked").
+- Why: user asked for offline use. Claude itself needs Anthropic's servers; a local model is possible later (llama-server and Ollama speak the Anthropic Messages API) but was only offered. User picked option 1: queue messages while offline.
+- Built b9b094f: network watcher; with no network a message stays in the chat as "Waiting for connection" (Cancel), saved to queue.json (text + images) so it survives a restart; sent oldest first when the network returns, when the app comes back to the front, or when the chat loads online; the message box says "Offline · sends when back online"; guard against starting two Claude runners when several messages flush.
+- CI: running. Device test: not yet.
+
 ## 2026-12-05 — Menus: thin outline + hairline dividers (feature/new-look, CI green)
 - Device test of 67f86de (installed 02:45 EST): 02:46 screenshots — chips Bypass · Opus 5.5 · xhigh · 24 %, model menu, effort menu and context dialog all work. Not yet tested: "/" list, notifications, a live model/effort switch.
 - User: menus need a thin outline and thinner dividers between options.
