@@ -21,6 +21,12 @@
   c019209b6fe184572496e07b68dbeb92970544bbc6f5b85b86bed509bdd3b5aa (= CI sums), versionName 2.0.2+a27da81 vc31,
   cert b6da0148...e5e1 (= installed 2.0.2), fonts + new classes inside. Staged
   /sdcard/Download/NewTermux-new-look-a27da81a.apk (host == device sha).
+- 22:4x EST backup of installed 2.0.2 (APK = official release sha dc079594…, prefs, config) + restore.sh on FIT
+  /sdcard/Download/NewTermux-backup-20261204 and Elite/Red Magic (fit-restore.sh; dry-run proven from both).
+  FIT sshd moved to root cgroup (survives the install).
+- 22:5x EST user: "install". Install run by a protected helper in the cc tmux server (~/.nt-install/helper.sh,
+  results ~/.nt-install/check.txt); this chat's process was unprotected and closes at install, the helper
+  reopens it as tmux session claude-resume.
 - Resume: install needs the user's yes. After install: Settings > New look (Use new look / Shell cards /
   Claude chat), long-press + for a new chat. Check logcat for FATAL (com.termux) after each step.
 
