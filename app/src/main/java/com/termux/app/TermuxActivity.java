@@ -1267,7 +1267,7 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
 
     private static final int[] TOOLBAR_BUTTON_IDS = {
         R.id.btn_autocorrect_toggle, R.id.btn_packages_menu, R.id.btn_clear_terminal,
-        R.id.btn_stt, R.id.btn_root_toggle, R.id.btn_settings, R.id.btn_new_session
+        R.id.btn_stt, R.id.btn_root_toggle, R.id.btn_settings, R.id.btn_new_chat, R.id.btn_new_session
     };
 
     @Override

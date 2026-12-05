@@ -173,7 +173,9 @@ fun ChatScreen(chat: ChatSession, colors: LookColors, host: ModernHost) {
         val listState = mem.state
         val jumpScope = rememberCoroutineScope()
         val lastLen = (chat.items.lastOrNull() as? TextItem)?.text?.length ?: 0
-        StickToBottom(listState, mem.stick, chat.items.size, lastLen, chat.busy, chat.loaded)
+        // A permission question can appear inside an existing card (no new item): follow that too.
+        val asks = chat.items.sumOf { (it as? ToolItem)?.ask?.let { a -> if (a.answer == null) 2 else 1 }?.toInt() ?: 0 }
+        StickToBottom(listState, mem.stick, chat.items.size, lastLen, chat.busy, chat.loaded, asks)
         val scaleCtx = LocalContext.current
         var textScale by remember { mutableFloatStateOf(LookSettings.textScale(scaleCtx, LookSettings.KEY_CHAT_TEXT_SCALE)) }
         Box(

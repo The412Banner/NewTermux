@@ -638,6 +638,14 @@ class ChatSession(val id: String, val dir: File, private val app: Context) {
                     }
                 }
                 "thinking_tokens" -> if (live) thinking = true
+                // Mode changes Claude makes itself (plan approved, "Always" with a mode rule).
+                "status" -> {
+                    val pm = o.optString("permissionMode")
+                    if (pm.isNotEmpty() && pm != "null" && pm != mode) {
+                        mode = pm
+                        saveMeta()
+                    }
+                }
                 "peer_message_hold" -> handleHeld(o, live)
                 "compact_boundary" -> {
                     items.add(NoteItem("n${counter++}", "Conversation compacted", false))
@@ -892,6 +900,18 @@ class ChatSession(val id: String, val dir: File, private val app: Context) {
         val t = text.trim()
         if (t.isEmpty() && images == 0) return
         if (t.startsWith("[Request interrupted")) return
+        // A message from another Claude session arrives wrapped in an envelope: show it compactly.
+        Regex("<cross-session-message([^>]*)>([\\s\\S]*?)</cross-session-message>").find(t)?.let { m ->
+            val from = Regex("from-name=\"([^\"]*)\"").find(m.groupValues[1])?.groupValues?.get(1)
+                ?: Regex("from=\"([^\"]*)\"").find(m.groupValues[1])?.groupValues?.get(1) ?: "another session"
+            val body = m.groupValues[2].trim()
+            val shown = items.any { it is HeldItem && it.text.isNotEmpty() && body.startsWith(it.text.removeSuffix(" …").trim()) }
+            if (!shown) {
+                items.add(HeldItem("p${counter++}", "").also { h -> h.from = from; h.text = body; h.state = "delivered" })
+            }
+            busy = true
+            return
+        }
         val pending = pendingUsers.firstOrNull { it.text == t && it.imageCount == images }
         if (pending != null) {
             pending.pending = false

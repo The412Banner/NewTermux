@@ -43,6 +43,9 @@ object ChatAlerts {
                 .setStyle(android.app.Notification.BigTextStyle().bigText(text.take(600)))
                 .setContentIntent(pi)
                 .setAutoCancel(true)
+                // Own group per chat: Android would otherwise bundle it with the Termux service
+                // notification, and a tap on that bundle opens the app without this chat.
+                .setGroup("newtermux_chat_" + chat.id)
             if (Build.VERSION.SDK_INT < 26) {
                 @Suppress("DEPRECATION")
                 b.setPriority(android.app.Notification.PRIORITY_HIGH).setDefaults(android.app.Notification.DEFAULT_ALL)
