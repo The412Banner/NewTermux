@@ -127,18 +127,51 @@ class ModernHost(private val activity: TermuxActivity) {
         if (!on) activity.terminalView?.requestFocus()
     }
 
+    /**
+     * Tab label: the user's session name, else what runs in front (claude, htop, vim…), else the
+     * title the program set, else the current folder.
+     */
     fun sessionLabel(s: TerminalSession): String {
         val name = s.mSessionName
         if (!name.isNullOrEmpty()) return name
         val title = s.title?.trim().orEmpty()
-        if (title.isNotEmpty()) return if (title.contains("claude", true) || title.startsWith("✳")) "claude" else title.take(18)
-        return "Shell"
+        if (title.contains("claude", true) || title.startsWith("✳")) return "claude"
+        val shellPid = s.pid
+        val fg = foregroundCommand(shellPid)
+        if (fg != null) {
+            if (fg.second.contains("claude")) return "claude"
+            if (fg.first != shellPid) {
+                val argv0 = fg.second.substringBefore('\u0000').substringAfterLast('/')
+                if (argv0.isNotEmpty()) return argv0.take(18)
+            }
+        }
+        if (title.isNotEmpty()) return title.take(18)
+        val cwd = runCatching { s.cwd }.getOrNull()
+        return when {
+            cwd.isNullOrEmpty() -> "Shell"
+            cwd == TermuxConstants.TERMUX_HOME_DIR_PATH -> "~"
+            else -> cwd.substringAfterLast('/').ifEmpty { "/" }.take(18)
+        }
     }
+
+    /** (pid, cmdline) of the foreground process group leader on the session's terminal. */
+    private fun foregroundCommand(shellPid: Int): Pair<Int, String>? {
+        if (shellPid <= 0) return null
+        return runCatching {
+            val stat = java.io.File("/proc/$shellPid/stat").readText()
+            val rest = stat.substring(stat.lastIndexOf(')') + 2).split(' ')
+            val tpgid = rest[5].toInt()
+            if (tpgid <= 0) return null
+            tpgid to java.io.File("/proc/$tpgid/cmdline").readText()
+        }.getOrNull()
+    }
+
+    private var lastLabel: String? = null
 
     /** Called on every screen update of a session; refreshes at most every ~120 ms. */
     fun onScreenUpdated(s: TerminalSession) {
         if (s !== activity.currentSession) return
-        if (overlayMode == 0 && !LookSettings.shellCards(activity)) return
+        if (overlayMode == 0 && !LookSettings.shellCards(activity) && !LookSettings.tabChips(activity)) return
         requestRefresh()
     }
 
@@ -186,6 +219,13 @@ class ModernHost(private val activity: TermuxActivity) {
         if (vp != null && !NewTermuxSettings.isExtraKeysInDrawer(activity)) {
             val want = overlayMode == 0 && NewTermuxSettings.isExtraKeysVisible(activity)
             vp.visibility = if (want) View.VISIBLE else View.GONE
+        }
+        if (session != null && LookSettings.tabChips(activity)) {
+            val label = sessionLabel(session)
+            if (label != lastLabel) {
+                lastLabel = label
+                activity.updateSessionTabs()
+            }
         }
         if (old != 0 && overlayMode == 0) activity.terminalView?.requestFocus()
         if (old == 0 && overlayMode != 0) activity.terminalView?.clearFocus()

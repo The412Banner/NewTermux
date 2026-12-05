@@ -523,9 +523,18 @@ public final class ExtraKeysView extends GridLayout {
             view.setBackgroundColor(pressed ? mButtonActiveBackgroundColor : mButtonBackgroundColor);
             return;
         }
+        int color = pressed ? mModernKeyPressedColor : mModernKeyColor;
+        if (view instanceof MaterialButton) {
+            // MaterialButton tints any background we set (transparent for these buttons), so use
+            // its own rounded shape and fill color instead.
+            MaterialButton b = (MaterialButton) view;
+            b.setCornerRadius(Math.round(mModernRadiusPx));
+            b.setBackgroundColor(color);
+            return;
+        }
         android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
         bg.setCornerRadius(mModernRadiusPx);
-        bg.setColor(pressed ? mModernKeyPressedColor : mModernKeyColor);
+        bg.setColor(color);
         view.setBackground(bg);
     }
 
