@@ -4,8 +4,9 @@
 - Why: user screenshots (Red Magic 12 Pro, 2.1.0, display 442 dpi = 440dp wide): Standard layout name wrapped "NewT/ermu/X" and clipped; Status line hid the session tabs and pushed the keyboard button off screen; a 4-column chat table hid its first column behind a sideways scroll. Cause: 2.1.0 added the chat button (8 buttons ~420dp); status_buttons wrap_content took the whole line; TableView widths = longest cell × 8dp.
 - User picked from mockups (no "More" menu): idea 1 (icons only in the top bar) + idea 4 (status line on two lines) + tables fit the width.
 - Built d4ba9ec: AC/Packages/Clear → icons (spellcheck / inventory_2 / cleaning_services, AC tint = on/off with the accent colour), all toolbar buttons 40dp; name shows only when it fits, else logo (fitAppTitle); status line moves the tabs to their own line and spreads the buttons evenly when tabs would get < 124dp (fitStatusLine, wide screens keep one line); tooltips with the button name on long-press (Android 8+, buttons with their own long-press keep it); tables shrink columns to the width (min 64dp, cells wrap), scroll only if still too wide.
-- CI: run 47573421033 (headSha d4ba9ec). Device test: not yet.
-- Resume: when green, stage the arm64 APK in /sdcard/Download/NewTermux-toolbar-fit-d4ba9ec.apk with sha256, ask before installing (the Red Magic runs Claude inside NewTermux; installing restarts the app).
+- CI: run 47573421033 (headSha d4ba9ec) GREEN, both jobs. Device test: not yet.
+- APK staged on the Red Magic: /sdcard/Download/NewTermux-toolbar-fit-d4ba9ec.apk, sha256 e4e70175…3fca (= CI sums = staged copy), versionName 2.1.0+d4ba9ec vc 33, cert b6da0148… = installed 2.1.0 (in-place update keeps data).
+- Resume: install only after the user's yes. The Red Magic runs Claude inside NewTermux (no protected session there), so installing restarts the app and this chat; after reopening, check the installed APK hash, logcat for FATAL, then both layouts (Standard + Status line, portrait + landscape) and a wide table.
 
 ## 2026-12-05 — Pocket FIT updated to 2.1.0 with the in-app updater (device-proven)
 - User picked the in-app updater. Settings › Updates › Check now found v2.1.0 (from 2.1.0-pre.1+c30106b, 52.2 MB, highlights from the release notes) → Update now → download + SHA-256 check → Android installer → Update, 14:44 EST.
