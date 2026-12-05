@@ -1,6 +1,28 @@
 # NewTermux Progress Log
 
-## 2026-12-04 — New look: terminal look + Claude chat + shell cards + landscape split (feature/new-look, IN PROGRESS, not device-tested)
+## 2026-12-04 — New look: terminal look + Claude chat + shell cards + landscape split (feature/new-look, CI GREEN a27da81a, APK staged, NOT device-tested)
+
+- 22:0x EST CI: run 47469922543 (950485a9) FAILED = 4 Kotlin errors (GradientDrawable.colors shadowed the host
+  colors inside apply{}); fix a27da81a (+ Stop shows "Stopped", runner check trusts pid file when /proc is not
+  readable, OSC 133 cmdline cut at 1500 chars before the 8192 OSC limit, terminal clears focus under overlays)
+  -> run 47470292139 GREEN (both apt-android-5/-7, BUILD SUCCESSFUL, no errors).
+- Local checks on the FIT (no device install yet):
+  - zsh hook run in a real zsh 5.9 under `script`: A/B/C;cmdline_url/D;exit and OSC 7 emitted, exit codes right
+    (echo 0, ls missing dir 2), folder updates after cd.
+  - terminal-emulator compiled standalone (javac + small android stubs) and fed that zsh output + synthetic
+    streams: blocks with right command/exit/cwd, running snapshot, 120-line scroll kept, 2500 lines -> last
+    1999 kept + truncated flag.
+  - chat runner end-to-end as the Termux user (uid 10183, Termux mount ns, env -i Termux env): the exact
+    runner.sh + claude-cmd.sh the app writes, haiku: proot ubuntu, cd /tmp, replayed user message, Bash tool,
+    result; 2nd message via in.jsonl append = 2nd result; kill -TERM runner -> nt_exit 143, fifo + pid removed,
+    no leftover processes. Test folder removed.
+  - `tmux -L cc new-session -d` from the Termux user works: pane cgroup 0::/, oom_score_adj -1000 (protected).
+- APK: termux-app_v2.0.2+a27da81-apt-android-7-github-debug_arm64-v8a.apk sha256
+  c019209b6fe184572496e07b68dbeb92970544bbc6f5b85b86bed509bdd3b5aa (= CI sums), versionName 2.0.2+a27da81 vc31,
+  cert b6da0148...e5e1 (= installed 2.0.2), fonts + new classes inside. Staged
+  /sdcard/Download/NewTermux-new-look-a27da81a.apk (host == device sha).
+- Resume: install needs the user's yes. After install: Settings > New look (Use new look / Shell cards /
+  Claude chat), long-press + for a new chat. Check logcat for FATAL (com.termux) after each step.
 
 - Why: user wants sessions to look modern ("like a chat session"), picked A (cleaner terminal) + C (Claude
   chat screen, and command cards for normal shell sessions) + landscape split after HTML mock-ups
