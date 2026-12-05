@@ -105,8 +105,9 @@ private fun ChoiceLine(title: String, options: List<Pair<String, String>>, initi
             Text(title, style = MaterialTheme.typography.bodyLarge)
             Text(options.firstOrNull { it.first == value }?.second ?: value, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            options.forEach { (k, label) ->
+        com.newtermux.modern.NtMenu(open, { open = false }, MaterialTheme.colorScheme.onSurfaceVariant) {
+            options.forEachIndexed { i, (k, label) ->
+                if (i > 0) com.newtermux.modern.MenuDivider(MaterialTheme.colorScheme.onSurfaceVariant)
                 DropdownMenuItem(text = { Text(label) }, onClick = { open = false; value = k; onChange(k) })
             }
         }

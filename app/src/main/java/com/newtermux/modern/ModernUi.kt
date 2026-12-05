@@ -23,6 +23,10 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.border
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.KeyboardArrowDown
@@ -238,4 +242,22 @@ fun IconCircle(icon: ImageVector, bg: Color, fg: Color, size: Dp = 38.dp, onClic
         Modifier.size(size).clip(CircleShape).background(bg).clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) { Icon(icon, null, tint = fg, modifier = Modifier.size(size * 0.5f)) }
+}
+
+/** Dropdown with rounded corners and a thin outline (used by all New look menus). */
+@Composable
+fun NtMenu(expanded: Boolean, onDismiss: () -> Unit, line: Color, content: @Composable ColumnScope.() -> Unit) {
+    DropdownMenu(
+        expanded = expanded,
+        onDismissRequest = onDismiss,
+        shape = RoundedCornerShape(14.dp),
+        border = BorderStroke(1.dp, line.copy(alpha = 0.45f)),
+        content = content,
+    )
+}
+
+/** Hairline between two menu options. */
+@Composable
+fun MenuDivider(line: Color) {
+    HorizontalDivider(Modifier.padding(horizontal = 12.dp), thickness = 0.5.dp, color = line.copy(alpha = 0.25f))
 }

@@ -107,6 +107,8 @@ import com.newtermux.modern.Pill
 import com.newtermux.modern.SegToggle
 import com.newtermux.modern.SmallButton
 import com.newtermux.modern.JumpToBottom
+import com.newtermux.modern.MenuDivider
+import com.newtermux.modern.NtMenu
 import com.newtermux.modern.StickToBottom
 import com.newtermux.modern.TextScale
 import com.newtermux.modern.pinchZoom
@@ -143,9 +145,11 @@ fun ChatScreen(chat: ChatSession, colors: LookColors, host: ModernHost) {
                 Box(Modifier.size(40.dp).clickable { menu = true }, contentAlignment = Alignment.Center) {
                     Icon(Icons.Filled.MoreVert, null, tint = c(colors.dim))
                 }
-                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                NtMenu(menu, { menu = false }, c(colors.dim)) {
                     DropdownMenuItem(text = { Text("Rename") }, onClick = { menu = false; renaming = true })
+                    MenuDivider(c(colors.dim))
                     DropdownMenuItem(text = { Text("Stop Claude") }, enabled = chat.running, onClick = { menu = false; chat.stopClaude() })
+                    MenuDivider(c(colors.dim))
                     DropdownMenuItem(text = { Text("Delete chat") }, onClick = { menu = false; confirmDelete = true })
                 }
             }
@@ -704,9 +708,14 @@ private fun Composer(chat: ChatSession, colors: LookColors, focusTick: Int, host
                         tint = if (chat.mode == "bypassPermissions") c(colors.red) else null,
                         onClick = { modeMenu = true },
                     )
-                    DropdownMenu(expanded = modeMenu, onDismissRequest = { modeMenu = false }) {
-                        LookSettings.CHAT_MODES.forEach { (key, name) ->
-                            DropdownMenuItem(text = { Text(name) }, onClick = { modeMenu = false; chat.setPermissionMode(key) })
+                    NtMenu(modeMenu, { modeMenu = false }, c(colors.dim)) {
+                        LookSettings.CHAT_MODES.forEachIndexed { i, (key, name) ->
+                            if (i > 0) MenuDivider(c(colors.dim))
+                            DropdownMenuItem(
+                                text = { Text(name, fontWeight = if (key == chat.mode) FontWeight.SemiBold else FontWeight.Normal) },
+                                leadingIcon = { if (key == chat.mode) Icon(Icons.Filled.Check, null) else Spacer(Modifier.size(24.dp)) },
+                                onClick = { modeMenu = false; chat.setPermissionMode(key) },
+                            )
                         }
                     }
                 }
@@ -803,12 +812,13 @@ private fun ModelChip(chat: ChatSession, colors: LookColors) {
     val label = prettyModel(chat.model).ifEmpty { currentModel(chat)?.display ?: "Model" }
     Box {
         Pill(label, colors, icon = Icons.Filled.Psychology, onClick = { open = true; more = false })
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+        NtMenu(open, { open = false }, c(colors.dim)) {
             val list = modelList()
             val picked = chat.modelChoice.ifEmpty { "default" }
             val main = list.filter { it.value in MAIN_MODELS }
             val rest = list.filter { it.value !in MAIN_MODELS }
-            (if (more) main + rest else main).forEach { m ->
+            (if (more) main + rest else main).forEachIndexed { i, m ->
+                if (i > 0) MenuDivider(c(colors.dim))
                 DropdownMenuItem(
                     text = {
                         Column {
@@ -821,6 +831,7 @@ private fun ModelChip(chat: ChatSession, colors: LookColors) {
                 )
             }
             if (!more && rest.isNotEmpty()) {
+                MenuDivider(c(colors.dim))
                 DropdownMenuItem(text = { Text("More models", color = c(colors.dim)) }, leadingIcon = { Icon(Icons.Filled.ExpandMore, null) }, onClick = { more = true })
             }
         }
@@ -834,8 +845,9 @@ private fun EffortChip(chat: ChatSession, colors: LookColors) {
     var open by remember { mutableStateOf(false) }
     Box {
         Pill(chat.effort.ifEmpty { "Effort" }, colors, icon = Icons.Filled.Speed, onClick = { open = true })
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            levels.forEach { lv ->
+        NtMenu(open, { open = false }, c(colors.dim)) {
+            levels.forEachIndexed { i, lv ->
+                if (i > 0) MenuDivider(c(colors.dim))
                 DropdownMenuItem(
                     text = { Text(lv, fontWeight = if (lv == chat.effort) FontWeight.SemiBold else FontWeight.Normal) },
                     leadingIcon = { if (lv == chat.effort) Icon(Icons.Filled.Check, null) else Spacer(Modifier.size(24.dp)) },
