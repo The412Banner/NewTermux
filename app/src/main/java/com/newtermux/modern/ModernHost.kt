@@ -61,6 +61,28 @@ class ModernHost(private val activity: TermuxActivity) {
     /** 0 nothing, 1 chat, 2 shell cards. */
     private var overlayMode by mutableIntStateOf(0)
 
+    /** Bumped to ask the visible chat/cards screen to focus its input box (and open the keyboard). */
+    var focusTick by mutableIntStateOf(0)
+        private set
+
+    /** True while a chat or cards screen covers the terminal (in the overlay or the split pane). */
+    fun isOverlayShown(): Boolean = overlayMode != 0 || splitPane.visibility == View.VISIBLE
+
+    private var handledFocusTick = 0
+
+    /** True once per focusInput() call, for the screen that handles it. */
+    fun takeFocusRequest(tick: Int): Boolean {
+        if (tick <= handledFocusTick) return false
+        handledFocusTick = tick
+        return true
+    }
+
+    /** Called when the app returns to the front instead of focusing the hidden terminal. */
+    fun focusInput() {
+        activity.terminalView?.clearFocus()
+        focusTick++
+    }
+
     companion object {
         private const val KEY_CRASH_OFF = "crash_turned_off"
         @Volatile private var guardInstalled = false
@@ -275,8 +297,20 @@ class ModernHost(private val activity: TermuxActivity) {
                 activity.updateSessionTabs()
             }
         }
+        // While chat/cards cover the terminal it must not take keys: typing would go to the hidden shell.
+        val tv = activity.terminalView
+        if (tv != null) {
+            val covered = overlayMode != 0
+            if (covered && tv.isFocusable) {
+                tv.clearFocus()
+                tv.isFocusableInTouchMode = false
+                tv.isFocusable = false
+            } else if (!covered && !tv.isFocusable) {
+                tv.isFocusable = true
+                tv.isFocusableInTouchMode = true
+            }
+        }
         if (old != 0 && overlayMode == 0) activity.terminalView?.requestFocus()
-        if (old == 0 && overlayMode != 0) activity.terminalView?.clearFocus()
         tick++
     }
 

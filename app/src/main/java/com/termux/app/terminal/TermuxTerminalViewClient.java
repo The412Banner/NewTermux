@@ -711,6 +711,12 @@ public class TermuxTerminalViewClient extends TermuxTerminalViewClientBase {
             // "Select URL" long press and returning to Termux app with back button. This
             // will also show keyboard even if it was closed before opening url. #2111
             Logger.logVerbose(LOG_TAG, "Requesting TerminalView focus and showing soft keyboard");
+            com.newtermux.modern.ModernHost host = mActivity.getModernHost();
+            if (host != null && host.isOverlayShown()) {
+                // A chat or cards screen covers the terminal: give its input box the focus instead.
+                host.focusInput();
+                return;
+            }
             mActivity.getTerminalView().requestFocus();
             mActivity.getTerminalView().postDelayed(getShowSoftKeyboardRunnable(), 300);
         }

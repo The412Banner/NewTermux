@@ -53,7 +53,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
@@ -185,7 +188,7 @@ fun CardsScreen(session: TerminalSession, colors: LookColors, host: ModernHost, 
         }
         }
 
-        Composer(session, si, blocks, current, colors)
+        Composer(session, si, blocks, current, colors, host.focusTick, host)
     }
 }
 
@@ -358,7 +361,17 @@ private fun Composer(
     blocks: List<ShellIntegration.Block>,
     current: ShellIntegration.Block?,
     colors: LookColors,
+    focusTick: Int,
+    host: ModernHost,
 ) {
+    val focus = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
+    LaunchedEffect(focusTick) {
+        if (focusTick > 0 && host.takeFocusRequest(focusTick)) {
+            runCatching { focus.requestFocus() }
+            keyboard?.show()
+        }
+    }
     var input by remember(session.mHandle) { mutableStateOf("") }
     var histIdx by remember(session.mHandle) { mutableIntStateOf(-1) }
     val history = remember(blocks.size) {
@@ -422,7 +435,7 @@ private fun Composer(
                             imeAction = ImeAction.Send,
                         ),
                         keyboardActions = KeyboardActions(onSend = { run() }),
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().focusRequester(focus),
                     )
                 }
                 IconCircle(Icons.Filled.PlayArrow, bg = c(colors.accent), fg = c(colors.onAccent)) { run() }

@@ -80,7 +80,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -192,7 +195,7 @@ fun ChatScreen(chat: ChatSession, colors: LookColors, host: ModernHost) {
         }
 
         // ---- composer
-        Composer(chat, colors)
+        Composer(chat, colors, host.focusTick, host)
     }
 
     if (confirmTerminal) {
@@ -655,7 +658,15 @@ private fun askTitle(tool: String): String = when (tool) {
 }
 
 @Composable
-private fun Composer(chat: ChatSession, colors: LookColors) {
+private fun Composer(chat: ChatSession, colors: LookColors, focusTick: Int, host: ModernHost) {
+    val focus = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
+    LaunchedEffect(focusTick) {
+        if (focusTick > 0 && host.takeFocusRequest(focusTick)) {
+            runCatching { focus.requestFocus() }
+            keyboard?.show()
+        }
+    }
     var text by remember(chat.id) { mutableStateOf("") }
     var modeMenu by remember { mutableStateOf(false) }
     val attachments = remember(chat.id) { mutableStateListOf<ChatImage>() }
@@ -725,7 +736,7 @@ private fun Composer(chat: ChatSession, colors: LookColors) {
                         textStyle = TextStyle(color = c(colors.fg), fontSize = 14.5.sp, lineHeight = 20.sp),
                         cursorBrush = SolidColor(c(colors.accent)),
                         maxLines = 6,
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 20.dp),
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 20.dp).focusRequester(focus),
                     )
                 }
                 IconCircle(
