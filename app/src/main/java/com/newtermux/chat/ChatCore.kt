@@ -31,8 +31,44 @@ sealed class ChatItem {
     abstract val key: String
 }
 
-class UserItem(override val key: String, val text: String) : ChatItem() {
+class UserItem(
+    override val key: String,
+    val text: String,
+    val imageCount: Int = 0,
+    /** Small previews of attached images (only for messages sent in this app run). */
+    val thumbs: List<android.graphics.Bitmap> = emptyList(),
+) : ChatItem() {
     var pending by mutableStateOf(true)
+}
+
+/** An image attached to a chat message: JPEG/PNG bytes as base64 plus a small preview. */
+class ChatImage(val base64: String, val mediaType: String, val thumb: android.graphics.Bitmap)
+
+object ChatImages {
+    private const val MAX_EDGE = 1568
+
+    /** Loads an image from a content URI, scaled down so its long edge is at most 1568 px. */
+    fun load(ctx: Context, uri: android.net.Uri): ChatImage? = runCatching {
+        val cr = ctx.contentResolver
+        val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        cr.openInputStream(uri)?.use { android.graphics.BitmapFactory.decodeStream(it, null, bounds) }
+        val longEdge = maxOf(bounds.outWidth, bounds.outHeight)
+        if (longEdge <= 0) return null
+        var sample = 1
+        while (longEdge / (sample * 2) >= MAX_EDGE) sample *= 2
+        val opts = android.graphics.BitmapFactory.Options().apply { inSampleSize = sample }
+        var bmp = cr.openInputStream(uri)?.use { android.graphics.BitmapFactory.decodeStream(it, null, opts) } ?: return null
+        val edge = maxOf(bmp.width, bmp.height)
+        if (edge > MAX_EDGE) {
+            val f = MAX_EDGE.toFloat() / edge
+            bmp = android.graphics.Bitmap.createScaledBitmap(bmp, (bmp.width * f).toInt(), (bmp.height * f).toInt(), true)
+        }
+        val out = java.io.ByteArrayOutputStream()
+        bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 85, out)
+        val tf = 240f / maxOf(bmp.width, bmp.height)
+        val thumb = if (tf < 1f) android.graphics.Bitmap.createScaledBitmap(bmp, (bmp.width * tf).toInt().coerceAtLeast(1), (bmp.height * tf).toInt().coerceAtLeast(1), true) else bmp
+        ChatImage(android.util.Base64.encodeToString(out.toByteArray(), android.util.Base64.NO_WRAP), "image/jpeg", thumb)
+    }.getOrNull()
 }
 
 class TextItem(override val key: String, val msgId: String) : ChatItem() {
@@ -131,10 +167,10 @@ class ChatSession(val id: String, val dir: File, private val app: Context) {
 
     // ------------------------------------------------------------------ input
 
-    fun send(text: String) {
+    fun send(text: String, images: List<ChatImage> = emptyList()) {
         val t = text.trim()
-        if (t.isEmpty()) return
-        val item = UserItem("u${System.nanoTime()}", t)
+        if (t.isEmpty() && images.isEmpty()) return
+        val item = UserItem("u${System.nanoTime()}", t, images.size, images.map { it.thumb })
         items.add(item)
         pendingUsers.addLast(item)
         busy = true
@@ -144,9 +180,16 @@ class ChatSession(val id: String, val dir: File, private val app: Context) {
         msgTokens = 0
         tokens = 0
         lastActivity = turnStart
+        val content: Any = if (images.isEmpty()) t else JSONArray().apply {
+            images.forEach { img ->
+                put(JSONObject().put("type", "image").put("source",
+                    JSONObject().put("type", "base64").put("media_type", img.mediaType).put("data", img.base64)))
+            }
+            if (t.isNotEmpty()) put(JSONObject().put("type", "text").put("text", t))
+        }
         val line = JSONObject()
             .put("type", "user")
-            .put("message", JSONObject().put("role", "user").put("content", t))
+            .put("message", JSONObject().put("role", "user").put("content", content))
             .put("parent_tool_use_id", JSONObject.NULL)
             .put("session_id", "")
             .toString()
@@ -513,11 +556,12 @@ class ChatSession(val id: String, val dir: File, private val app: Context) {
         val parent = o.optString("parent_tool_use_id").takeIf { it.isNotEmpty() && it != "null" }
         val content = msg.opt("content")
         if (content is String) {
-            if (parent == null) confirmUser(content)
+            if (parent == null) confirmUser(content, 0)
             return
         }
         val arr = content as? JSONArray ?: return
         var userText: String? = null
+        var images = 0
         for (i in 0 until arr.length()) {
             val b = arr.optJSONObject(i) ?: continue
             when (b.optString("type")) {
@@ -529,21 +573,22 @@ class ChatSession(val id: String, val dir: File, private val app: Context) {
                     t.done = true
                 }
                 "text" -> if (parent == null) userText = (userText ?: "") + b.optString("text")
+                "image" -> if (parent == null) images++
             }
         }
-        if (userText != null) confirmUser(userText)
+        if (userText != null || images > 0) confirmUser(userText ?: "", images)
     }
 
-    private fun confirmUser(text: String) {
+    private fun confirmUser(text: String, images: Int) {
         val t = text.trim()
-        if (t.isEmpty()) return
+        if (t.isEmpty() && images == 0) return
         if (t.startsWith("[Request interrupted")) return
-        val pending = pendingUsers.firstOrNull { it.text == t }
+        val pending = pendingUsers.firstOrNull { it.text == t && it.imageCount == images }
         if (pending != null) {
             pending.pending = false
             pendingUsers.remove(pending)
         } else if (!t.startsWith("<")) {
-            items.add(UserItem("u${counter++}", t).also { it.pending = false })
+            items.add(UserItem("u${counter++}", t, images).also { it.pending = false })
         }
         busy = true
     }

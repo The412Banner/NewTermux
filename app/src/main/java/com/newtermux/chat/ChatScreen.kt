@@ -1,11 +1,14 @@
 package com.newtermux.chat
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -33,6 +36,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AddPhotoAlternate
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Check
@@ -61,6 +65,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -71,6 +77,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -88,7 +97,10 @@ import com.newtermux.modern.Pill
 import com.newtermux.modern.SegToggle
 import com.newtermux.modern.SmallButton
 import com.newtermux.modern.c
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -231,7 +243,26 @@ private fun UserBubble(item: UserItem, colors: LookColors) {
                 .background(c(colors.accent).copy(alpha = if (item.pending) 0.65f else 1f))
                 .padding(horizontal = 13.dp, vertical = 9.dp),
         ) {
-            SelectionContainer { Text(item.text, color = c(colors.onAccent), fontSize = 14.5.sp, lineHeight = 21.sp) }
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (item.thumbs.isNotEmpty()) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        item.thumbs.take(4).forEach { bmp ->
+                            Image(
+                                bmp.asImageBitmap(), null, contentScale = ContentScale.Crop,
+                                modifier = Modifier.size(96.dp).clip(RoundedCornerShape(10.dp)),
+                            )
+                        }
+                    }
+                } else if (item.imageCount > 0) {
+                    Text(
+                        if (item.imageCount == 1) "1 image" else "${item.imageCount} images",
+                        color = c(colors.onAccent).copy(alpha = 0.8f), fontSize = 13.sp,
+                    )
+                }
+                if (item.text.isNotEmpty()) {
+                    SelectionContainer { Text(item.text, color = c(colors.onAccent), fontSize = 14.5.sp, lineHeight = 21.sp) }
+                }
+            }
         }
     }
 }
@@ -458,7 +489,7 @@ private fun AskCard(item: AskItem, chat: ChatSession, colors: LookColors) {
             Icon(Icons.Filled.Shield, null, tint = yellow, modifier = Modifier.size(16.dp))
             Spacer(Modifier.width(6.dp))
             Text(
-                if (isPlan) "Plan ready" else "Allow ${toolVerb(item.toolName).lowercase()}?",
+                if (isPlan) "Plan ready" else askTitle(item.toolName),
                 color = c(colors.fg), fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold,
             )
         }
@@ -603,10 +634,32 @@ private fun WorkingRow(chat: ChatSession, colors: LookColors) {
 
 private fun formatTokens(n: Int): String = if (n >= 1000) String.format("%.1fk", n / 1000f) else n.toString()
 
+private fun askTitle(tool: String): String = when (tool) {
+    "Bash" -> "Allow this command?"
+    "Write" -> "Allow writing this file?"
+    "Edit", "MultiEdit", "NotebookEdit" -> "Allow this edit?"
+    "Read" -> "Allow reading this file?"
+    "WebFetch" -> "Allow opening this link?"
+    "WebSearch" -> "Allow this web search?"
+    "Task", "Agent" -> "Allow this agent?"
+    else -> "Allow $tool?"
+}
+
 @Composable
 private fun Composer(chat: ChatSession, colors: LookColors) {
     var text by remember(chat.id) { mutableStateOf("") }
     var modeMenu by remember { mutableStateOf(false) }
+    val attachments = remember(chat.id) { mutableStateListOf<ChatImage>() }
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris ->
+        if (uris.isNullOrEmpty()) return@rememberLauncherForActivityResult
+        scope.launch {
+            val loaded = withContext(Dispatchers.IO) { uris.take(4).mapNotNull { ChatImages.load(ctx, it) } }
+            attachments.addAll(loaded)
+        }
+    }
+    val canSend = text.isNotBlank() || attachments.isNotEmpty()
     Column(Modifier.fillMaxWidth().background(c(colors.bg))) {
         Box(Modifier.fillMaxWidth().height(1.dp).background(c(colors.line)))
         Column(Modifier.padding(start = 10.dp, end = 10.dp, top = 8.dp, bottom = 10.dp)) {
@@ -627,12 +680,35 @@ private fun Composer(chat: ChatSession, colors: LookColors) {
                 val agents = chat.items.count { it is ToolItem && (it.name == "Task" || it.name == "Agent") && !it.done }
                 if (agents > 0) Pill("$agents agent" + if (agents > 1) "s" else "", colors, icon = Icons.Filled.Group)
             }
+            if (attachments.isNotEmpty()) {
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(bottom = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    attachments.toList().forEach { img ->
+                        Box {
+                            Image(
+                                img.thumb.asImageBitmap(), null, contentScale = ContentScale.Crop,
+                                modifier = Modifier.size(64.dp).clip(RoundedCornerShape(10.dp)),
+                            )
+                            Box(
+                                Modifier.align(Alignment.TopEnd).padding(3.dp).size(20.dp).clip(RoundedCornerShape(50))
+                                    .background(Color.Black.copy(alpha = 0.6f)).clickable { attachments.remove(img) },
+                                contentAlignment = Alignment.Center,
+                            ) { Icon(Icons.Filled.Close, null, tint = Color.White, modifier = Modifier.size(13.dp)) }
+                        }
+                    }
+                }
+            }
             Row(
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(c(colors.panel))
                     .border(1.dp, c(colors.line), RoundedCornerShape(22.dp)).padding(4.dp),
                 verticalAlignment = Alignment.Bottom,
             ) {
-                Box(Modifier.weight(1f).padding(horizontal = 10.dp, vertical = 9.dp)) {
+                IconCircle(Icons.Filled.AddPhotoAlternate, bg = Color.Transparent, fg = c(colors.dim)) {
+                    picker.launch("image/*")
+                }
+                Box(Modifier.weight(1f).padding(horizontal = 6.dp, vertical = 9.dp)) {
                     if (text.isEmpty()) Text("Message Claude…", color = c(colors.dim), fontSize = 14.5.sp)
                     BasicTextField(
                         value = text,
@@ -645,12 +721,13 @@ private fun Composer(chat: ChatSession, colors: LookColors) {
                 }
                 IconCircle(
                     Icons.Filled.ArrowUpward,
-                    bg = if (text.isBlank()) c(colors.panel2) else c(colors.accent),
-                    fg = if (text.isBlank()) c(colors.dim) else c(colors.onAccent),
+                    bg = if (!canSend) c(colors.panel2) else c(colors.accent),
+                    fg = if (!canSend) c(colors.dim) else c(colors.onAccent),
                 ) {
-                    if (text.isNotBlank()) {
-                        chat.send(text)
+                    if (canSend) {
+                        chat.send(text, attachments.toList())
                         text = ""
+                        attachments.clear()
                     }
                 }
             }

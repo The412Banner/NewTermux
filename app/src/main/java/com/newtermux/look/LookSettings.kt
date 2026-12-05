@@ -62,7 +62,7 @@ object LookSettings {
     @JvmStatic fun cardsByDefault(ctx: Context): Boolean = prefs(ctx).getBoolean(KEY_CARDS_DEFAULT, true)
     @JvmStatic fun splitLandscape(ctx: Context): Boolean = prefs(ctx).getBoolean(KEY_SPLIT, true)
     @JvmStatic fun claudeCommandSetting(ctx: Context): String = prefs(ctx).getString(KEY_CLAUDE_CMD, "") ?: ""
-    @JvmStatic fun chatMode(ctx: Context): String = prefs(ctx).getString(KEY_CHAT_MODE, "default") ?: "default"
+    @JvmStatic fun chatMode(ctx: Context): String = prefs(ctx).getString(KEY_CHAT_MODE, "bypassPermissions") ?: "bypassPermissions"
     @JvmStatic fun chatDirSetting(ctx: Context): String = prefs(ctx).getString(KEY_CHAT_DIR, "") ?: ""
 
     @JvmStatic fun setString(ctx: Context, key: String, value: String) = prefs(ctx).edit().putString(key, value).apply()
