@@ -61,6 +61,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -661,11 +662,13 @@ private fun askTitle(tool: String): String = when (tool) {
 private fun Composer(chat: ChatSession, colors: LookColors, focusTick: Int, host: ModernHost) {
     val focus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
-    LaunchedEffect(focusTick) {
-        if (focusTick > 0 && host.takeFocusRequest(focusTick)) {
+    DisposableEffect(host) {
+        val focuser: () -> Unit = {
             runCatching { focus.requestFocus() }
             keyboard?.show()
         }
+        host.inputFocuser = focuser
+        onDispose { if (host.inputFocuser === focuser) host.inputFocuser = null }
     }
     var text by remember(chat.id) { mutableStateOf("") }
     var modeMenu by remember { mutableStateOf(false) }

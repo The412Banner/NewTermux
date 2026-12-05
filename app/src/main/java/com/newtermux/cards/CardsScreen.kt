@@ -40,6 +40,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -366,11 +367,13 @@ private fun Composer(
 ) {
     val focus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
-    LaunchedEffect(focusTick) {
-        if (focusTick > 0 && host.takeFocusRequest(focusTick)) {
+    DisposableEffect(host) {
+        val focuser: () -> Unit = {
             runCatching { focus.requestFocus() }
             keyboard?.show()
         }
+        host.inputFocuser = focuser
+        onDispose { if (host.inputFocuser === focuser) host.inputFocuser = null }
     }
     var input by remember(session.mHandle) { mutableStateOf("") }
     var histIdx by remember(session.mHandle) { mutableIntStateOf(-1) }

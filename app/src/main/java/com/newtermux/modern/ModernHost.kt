@@ -77,10 +77,27 @@ class ModernHost(private val activity: TermuxActivity) {
         return true
     }
 
+    /** Set by the visible chat/cards input box: puts the cursor there and opens the keyboard. */
+    var inputFocuser: (() -> Unit)? = null
+    private var focusOnWindowFocus = false
+
     /** Called when the app returns to the front instead of focusing the hidden terminal. */
     fun focusInput() {
         activity.terminalView?.clearFocus()
         focusTick++
+        handler.postDelayed({ inputFocuser?.invoke() }, 150)
+    }
+
+    /** onResume: remember to focus the input box once the window really has focus. */
+    fun onActivityResumed() {
+        focusOnWindowFocus = isOverlayShown()
+    }
+
+    fun onWindowFocusChanged(hasFocus: Boolean) {
+        if (hasFocus && focusOnWindowFocus) {
+            focusOnWindowFocus = false
+            if (isOverlayShown()) focusInput()
+        }
     }
 
     companion object {

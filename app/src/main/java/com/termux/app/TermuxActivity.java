@@ -458,7 +458,10 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
         UpdateUi.onResume(this);
         if (mTermuxTerminalSessionActivityClient != null)
             mTermuxTerminalSessionActivityClient.checkForFontAndColors();
-        if (mModernHost != null) mModernHost.applyLook();
+        if (mModernHost != null) {
+            mModernHost.applyLook();
+            mModernHost.onActivityResumed();
+        }
 
         // One-time nudge to allowlist NewTermux from battery optimization / Doze, so the keep-alive
         // foreground service actually survives backgrounding. Gated: only shows if keep-alive is on,
@@ -1223,6 +1226,12 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
             });
             mSessionPipContainer.addView(wrapper);
         }
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (mModernHost != null) mModernHost.onWindowFocusChanged(hasFocus);
     }
 
     /** New-look host (chat, cards, terminal look); null if it failed to start. */
