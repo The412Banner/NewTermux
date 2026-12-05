@@ -41,7 +41,17 @@
   toast next start).
 - Lessons learned: ComposeView inside a weighted LinearLayout needs baselineAligned=false; new full-screen
   overlays ship with a crash guard.
-- Resume: install needs the user's yes. After install: Settings > New look (Use new look / Shell cards /
+- 23:35 c2084121 installed: cards crash fix DEVICE-PROVEN 23:36; 23:43 shell cards DEVICE-PROVEN (ok/fail cards,
+  colors, Ask Claude, history). 23:46 chat UI + landscape split DEVICE-PROVEN; Claude did not start
+  (detection: File.exists() on the container symlink ~/.local/bin/claude) -> b67d9686 (lstat), installed 23:55;
+  23:59 CLAUDE CHAT DEVICE-PROVEN end to end (reply, tool card, permission Always, Working/Stop, markdown).
+- 12-05: fe57bd2 image attach (stream-json image input verified live) + chats default Bypass + clear ask titles;
+  5a75454 StickToBottom (keyboard hid the newest messages); installed 00:21; image attach + keyboard PROVEN.
+- User: chats must be automatic + '+' must open a terminal -> old chat switched live to bypass (control request);
+  51f40b4 cards_default=false + mode pill follows Claude; 3ebc7ee pinch-zoom text in chat/cards. Installed 00:41,
+  user: all working.
+- Resume: open = fresh-install setup (visible New chat, Set up Claude; install route + defaults = user picks),
+  fold permission question into its tool card, held cross-session messages in chats. Merge/release = user word. After install: Settings > New look (Use new look / Shell cards /
   Claude chat), long-press + for a new chat. Check logcat for FATAL (com.termux) after each step.
 
 - Why: user wants sessions to look modern ("like a chat session"), picked A (cleaner terminal) + C (Claude
