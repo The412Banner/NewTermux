@@ -239,7 +239,7 @@ class ChatSession(val id: String, val dir: File, private val app: Context) {
     }
 
     /** Switches the model; live when Claude runs, else used at the next start. */
-    fun setModel(value: String) {
+    fun chooseModel(value: String) {
         modelChoice = if (value == "default") "" else value
         saveMeta()
         if (running) {
@@ -249,7 +249,7 @@ class ChatSession(val id: String, val dir: File, private val app: Context) {
         }
     }
 
-    fun setEffort(level: String) {
+    fun chooseEffort(level: String) {
         effortChoice = level
         effort = level
         saveMeta()

@@ -817,7 +817,7 @@ private fun ModelChip(chat: ChatSession, colors: LookColors) {
                         }
                     },
                     leadingIcon = { if (m.value == picked) Icon(Icons.Filled.Check, null) else Spacer(Modifier.size(24.dp)) },
-                    onClick = { open = false; chat.setModel(m.value) },
+                    onClick = { open = false; chat.chooseModel(m.value) },
                 )
             }
             if (!more && rest.isNotEmpty()) {
@@ -839,7 +839,7 @@ private fun EffortChip(chat: ChatSession, colors: LookColors) {
                 DropdownMenuItem(
                     text = { Text(lv, fontWeight = if (lv == chat.effort) FontWeight.SemiBold else FontWeight.Normal) },
                     leadingIcon = { if (lv == chat.effort) Icon(Icons.Filled.Check, null) else Spacer(Modifier.size(24.dp)) },
-                    onClick = { open = false; chat.setEffort(lv) },
+                    onClick = { open = false; chat.chooseEffort(lv) },
                 )
             }
         }
