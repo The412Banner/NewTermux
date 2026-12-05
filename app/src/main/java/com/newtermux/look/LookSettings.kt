@@ -31,6 +31,8 @@ object LookSettings {
     const val KEY_CHAT_MODEL = "chat_model"
     const val KEY_CHAT_EFFORT = "chat_effort"
     const val KEY_CHAT_BUTTON = "chat_button"
+    const val KEY_CHAT_AVATAR = "chat_avatar"
+    const val KEY_HEADER_MASCOT = "header_mascot"
 
     const val FONT_DEFAULT = "default"
     const val FONT_SYSTEM = "system"
@@ -74,6 +76,8 @@ object LookSettings {
     @JvmStatic fun chatModel(ctx: Context): String = prefs(ctx).getString(KEY_CHAT_MODEL, "") ?: ""
     @JvmStatic fun chatEffort(ctx: Context): String = prefs(ctx).getString(KEY_CHAT_EFFORT, "") ?: ""
     @JvmStatic fun chatButton(ctx: Context): Boolean = prefs(ctx).getBoolean(KEY_CHAT_BUTTON, true)
+    @JvmStatic fun chatAvatar(ctx: Context): String = prefs(ctx).getString(KEY_CHAT_AVATAR, "claude") ?: "claude"
+    @JvmStatic fun headerMascot(ctx: Context): String = prefs(ctx).getString(KEY_HEADER_MASCOT, "termy") ?: "termy"
     @JvmStatic fun chatDirSetting(ctx: Context): String = prefs(ctx).getString(KEY_CHAT_DIR, "") ?: ""
 
     @JvmStatic fun setString(ctx: Context, key: String, value: String) = prefs(ctx).edit().putString(key, value).apply()

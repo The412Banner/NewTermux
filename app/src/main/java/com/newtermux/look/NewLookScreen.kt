@@ -192,6 +192,11 @@ private fun ChatSection() {
         LookSettings.chatEffort(ctx),
     ) { LookSettings.setString(ctx, LookSettings.KEY_CHAT_EFFORT, it) }
     SwitchLine("Chat button in toolbar", null, LookSettings.chatButton(ctx)) { LookSettings.setBool(ctx, LookSettings.KEY_CHAT_BUTTON, it) }
+    ChoiceLine(
+        "Header mascot",
+        listOf("termy" to "Termy", "shelly" to "Shelly", "bitbot" to "Bitbot", "off" to "Off"),
+        LookSettings.headerMascot(ctx),
+    ) { LookSettings.setString(ctx, LookSettings.KEY_HEADER_MASCOT, it) }
     SwitchLine("Chat beside the terminal when sideways", null, LookSettings.splitLandscape(ctx)) { LookSettings.setBool(ctx, LookSettings.KEY_SPLIT, it) }
     SwitchLine("Chat notifications", null, LookSettings.chatNotify(ctx)) { LookSettings.setBool(ctx, LookSettings.KEY_CHAT_NOTIFY, it) }
     Text(

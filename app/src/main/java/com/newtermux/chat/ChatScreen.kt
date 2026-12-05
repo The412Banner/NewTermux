@@ -111,6 +111,11 @@ import androidx.compose.ui.unit.sp
 import com.newtermux.look.LookColors
 import com.newtermux.look.LookSettings
 import com.newtermux.modern.ClaudeAvatar
+import com.newtermux.modern.AvatarPicker
+import com.newtermux.modern.AvatarView
+import com.newtermux.modern.ChatAvatars
+import com.newtermux.modern.Mascot
+import com.newtermux.modern.PixelMascot
 import com.newtermux.modern.ClaudeMark
 import com.newtermux.modern.IconCircle
 import com.newtermux.modern.Mono
@@ -139,6 +144,7 @@ fun ChatScreen(chat: ChatSession, colors: LookColors, host: ModernHost) {
     var menu by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
+    var pickAvatar by remember { mutableStateOf(false) }
 
     Column(Modifier.fillMaxSize().background(c(colors.bg))) {
         // ---- top bar
@@ -146,11 +152,14 @@ fun ChatScreen(chat: ChatSession, colors: LookColors, host: ModernHost) {
             Modifier.fillMaxWidth().height(54.dp).padding(start = 12.dp, end = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            ClaudeAvatar()
+            ChatAvatar(chat, 28.dp, colors, Modifier.clickable { pickAvatar = true })
             Column(Modifier.weight(1f).padding(start = 10.dp)) {
                 Text(chat.name, color = c(colors.fg), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 val sub = listOf(prettyModel(chat.model), chat.cwd).filter { it.isNotEmpty() }.joinToString(" · ")
                 Text(sub, color = c(colors.dim), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            Mascot.of(LookSettings.headerMascot(LocalContext.current))?.let { m ->
+                PixelMascot(m, 30.dp, Modifier.padding(end = 8.dp), working = chat.busy)
             }
             SegToggle("Chat", "Terminal", false, colors) { if (it) confirmTerminal = true }
             Box {
@@ -193,7 +202,7 @@ fun ChatScreen(chat: ChatSession, colors: LookColors, host: ModernHost) {
             if (chat.items.isEmpty() && chat.loaded) {
                 item(key = "empty") {
                     Column(Modifier.fillMaxWidth().padding(top = 48.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                        ClaudeAvatar(44.dp)
+                        ChatAvatar(chat, 44.dp, colors)
                         Spacer(Modifier.height(12.dp))
                         Text("Message Claude to start", color = c(colors.dim), fontSize = 14.sp)
                     }
@@ -202,7 +211,7 @@ fun ChatScreen(chat: ChatSession, colors: LookColors, host: ModernHost) {
             items(chat.items, key = { it.key }) { item ->
                 when (item) {
                     is UserItem -> UserBubble(item, colors) { chat.cancelQueued(item) }
-                    is TextItem -> AssistantText(item, colors)
+                    is TextItem -> AssistantText(item, colors, chat)
                     is ToolItem -> Box(Modifier.padding(start = 38.dp)) { ToolCard(item, colors, chat) }
                     is HeldItem -> HeldCard(item, chat, colors)
                     is AskItem -> AskCard(item, chat, colors)
@@ -221,6 +230,14 @@ fun ChatScreen(chat: ChatSession, colors: LookColors, host: ModernHost) {
 
         // ---- composer
         Composer(chat, colors, host.focusTick, host)
+    }
+
+    if (pickAvatar) {
+        AvatarPicker(
+            colors, chat.avatar, chat.avatarFile,
+            onChatChoice = { choice -> chat.avatar = choice; chat.saveMeta(); ChatAvatars.bump() },
+            onDismiss = { pickAvatar = false },
+        )
     }
 
     if (confirmTerminal) {
@@ -256,6 +273,17 @@ fun ChatScreen(chat: ChatSession, colors: LookColors, host: ModernHost) {
             dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } },
         )
     }
+}
+
+/** This chat's picture: its own choice, else the all-chats one. */
+@Composable
+private fun ChatAvatar(chat: ChatSession, size: androidx.compose.ui.unit.Dp, colors: LookColors, modifier: Modifier = Modifier) {
+    val ctx = LocalContext.current
+    ChatAvatars.version
+    val own = chat.avatar
+    val choice = own.ifEmpty { ChatAvatars.globalChoice(ctx) }
+    val file = if (own.isNotEmpty()) chat.avatarFile else ChatAvatars.globalPictureFile(ctx)
+    AvatarView(choice, file, size, colors, modifier)
 }
 
 private fun prettyModel(m: String): String {
@@ -315,10 +343,10 @@ private fun UserBubble(item: UserItem, colors: LookColors, onCancel: () -> Unit)
 }
 
 @Composable
-private fun AssistantText(item: TextItem, colors: LookColors) {
+private fun AssistantText(item: TextItem, colors: LookColors, chat: ChatSession) {
     if (item.text.isBlank()) return
     Row(Modifier.fillMaxWidth()) {
-        ClaudeAvatar(28.dp)
+        ChatAvatar(chat, 28.dp, colors)
         Spacer(Modifier.width(10.dp))
         MessageActions(item.text, colors, Modifier.weight(1f)) { MarkdownText(item.text, colors) }
     }

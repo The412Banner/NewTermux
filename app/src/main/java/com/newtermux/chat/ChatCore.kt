@@ -160,6 +160,9 @@ class ChatSession(val id: String, val dir: File, private val app: Context) {
     /** Effort picked in the app ("" = Claude's default); passed with --effort and set live. */
     var effortChoice = ""
     var context by mutableStateOf<ContextInfo?>(null)
+    /** This chat's picture ("" = the all-chats choice); see com.newtermux.modern.ChatAvatars. */
+    var avatar by mutableStateOf("")
+    val avatarFile get() = File(dir, "avatar.png")
     var created = System.currentTimeMillis()
     var claudeSessionId: String? = null
         private set
@@ -205,6 +208,7 @@ class ChatSession(val id: String, val dir: File, private val app: Context) {
             mode = o.optString("mode", mode)
             modelChoice = o.optString("model", "")
             effortChoice = o.optString("effort", "")
+            avatar = o.optString("avatar", "")
             if (effortChoice.isNotEmpty()) effort = effortChoice
             created = o.optLong("created", created)
             claudeSessionId = o.optString("sessionId").ifEmpty { null }
@@ -215,7 +219,7 @@ class ChatSession(val id: String, val dir: File, private val app: Context) {
         val o = JSONObject()
             .put("name", name).put("cwd", cwd).put("mode", mode).put("created", created)
             .put("sessionId", claudeSessionId ?: "")
-            .put("model", modelChoice).put("effort", effortChoice)
+            .put("model", modelChoice).put("effort", effortChoice).put("avatar", avatar)
         io.execute { runCatching { metaFile.writeText(o.toString()) } }
     }
 
