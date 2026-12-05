@@ -1,0 +1,155 @@
+package com.newtermux.chat
+
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.util.Base64
+import android.util.LruCache
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import com.newtermux.look.LookColors
+import com.newtermux.modern.c
+import com.termux.shared.termux.TermuxConstants
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.File
+
+/** Loads pictures for the chat: files Claude points to in replies and images inside tool results. */
+object ChatMedia {
+    private val cache = object : LruCache<String, Bitmap>(24 * 1024 * 1024) {
+        override fun sizeOf(key: String, value: Bitmap) = value.byteCount
+    }
+
+    /**
+     * Finds a file the app can read for a path Claude wrote. Claude may run inside a proot-distro
+     * container, so "/root/x.png" is looked up inside the container's rootfs as well.
+     */
+    fun resolve(raw: String): File? {
+        var p = raw.trim().removePrefix("file://")
+        if (p.startsWith("~/")) p = TermuxConstants.TERMUX_HOME_DIR_PATH + p.substring(1)
+        if (!p.startsWith("/")) return null
+        File(p).let { if (it.isFile) return it }
+        if (p.startsWith("/sdcard/") || p.startsWith("/storage/")) return null
+        val base = File(TermuxConstants.TERMUX_PREFIX_DIR_PATH, "var/lib/proot-distro")
+        for (layout in listOf("containers", "installed-rootfs")) {
+            val dirs = File(base, layout).listFiles() ?: continue
+            for (d in dirs.sortedBy { it.name }) {
+                val root = if (layout == "containers") File(d, "rootfs") else d
+                val f = File(root, p.removePrefix("/"))
+                if (f.isFile) return f
+            }
+        }
+        return null
+    }
+
+    private fun sampled(width: Int, height: Int, maxEdge: Int): Int {
+        var s = 1
+        while (maxOf(width, height) / (s * 2) >= maxEdge) s *= 2
+        return s
+    }
+
+    fun loadFile(path: String, maxEdge: Int): Bitmap? {
+        val key = "f:$path:$maxEdge"
+        cache.get(key)?.let { return it }
+        val f = resolve(path) ?: return null
+        return runCatching {
+            val b = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(f.path, b)
+            if (b.outWidth <= 0) return null
+            val o = BitmapFactory.Options().apply { inSampleSize = sampled(b.outWidth, b.outHeight, maxEdge) }
+            BitmapFactory.decodeFile(f.path, o)
+        }.getOrNull()?.also { cache.put(key, it) }
+    }
+
+    fun loadBase64(data: String, maxEdge: Int): Bitmap? {
+        val key = "b:${data.length}:${data.hashCode()}:$maxEdge"
+        cache.get(key)?.let { return it }
+        return runCatching {
+            val bytes = Base64.decode(data, Base64.DEFAULT)
+            val b = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, b)
+            if (b.outWidth <= 0) return null
+            val o = BitmapFactory.Options().apply { inSampleSize = sampled(b.outWidth, b.outHeight, maxEdge) }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, o)
+        }.getOrNull()?.also { cache.put(key, it) }
+    }
+}
+
+/** A picture Claude put in a reply with ![alt](path). Tap to view full screen. */
+@Composable
+fun ChatImageFromPath(path: String, alt: String, colors: LookColors) {
+    val bmp by produceState<ImageBitmap?>(null, path) {
+        value = withContext(Dispatchers.IO) { ChatMedia.loadFile(path, 1600)?.asImageBitmap() }
+    }
+    var full by remember { mutableStateOf(false) }
+    val b = bmp
+    if (b == null) {
+        Text(
+            if (alt.isNotBlank()) "🖼 $alt" else "🖼 $path",
+            color = c(colors.dim), fontSize = 13.sp,
+            modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(c(colors.panel2)).padding(horizontal = 10.dp, vertical = 6.dp),
+        )
+        return
+    }
+    Image(
+        b, alt.ifBlank { null }, contentScale = ContentScale.Fit,
+        modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp)
+            .aspectRatio(b.width.toFloat() / b.height.coerceAtLeast(1), matchHeightConstraintsFirst = true)
+            .clip(RoundedCornerShape(12.dp)).clickable { full = true },
+    )
+    if (full) FullScreenImage(b) { full = false }
+}
+
+/** Small preview of a base64 image (from a tool result). Tap to view full screen. */
+@Composable
+fun ChatImageThumb(base64: String, size: Dp = 96.dp) {
+    val bmp by produceState<ImageBitmap?>(null, base64.length, base64.hashCode()) {
+        value = withContext(Dispatchers.IO) { ChatMedia.loadBase64(base64, 1600)?.asImageBitmap() }
+    }
+    var full by remember { mutableStateOf(false) }
+    val b = bmp ?: return
+    Image(
+        b, null, contentScale = ContentScale.Crop,
+        modifier = Modifier.size(size).clip(RoundedCornerShape(10.dp)).clickable { full = true },
+    )
+    if (full) FullScreenImage(b) { full = false }
+}
+
+@Composable
+fun FullScreenImage(bitmap: ImageBitmap, onClose: () -> Unit) {
+    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Box(
+            Modifier.fillMaxSize().background(Color.Black).clickable(onClick = onClose),
+            contentAlignment = Alignment.Center,
+        ) {
+            Image(bitmap, null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
+        }
+    }
+}

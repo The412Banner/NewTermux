@@ -1,6 +1,7 @@
 package com.newtermux.chat
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -19,6 +20,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -38,6 +40,8 @@ private sealed class MdBlock {
     data class Bullet(val indent: Int, val marker: String, val text: String) : MdBlock()
     data class Quote(val text: String) : MdBlock()
     data class Code(val text: String) : MdBlock()
+    data class Table(val rows: List<List<String>>, val header: Boolean) : MdBlock()
+    data class Image(val alt: String, val path: String) : MdBlock()
     object Rule : MdBlock()
 }
 
@@ -67,19 +71,27 @@ private fun parseBlocks(src: String): List<MdBlock> {
             }
             t.startsWith("|") && t.count { it == '|' } >= 2 -> {
                 flush()
-                val table = StringBuilder()
+                val rows = ArrayList<List<String>>()
+                var header = false
                 while (i < lines.size && lines[i].trimStart().startsWith("|")) {
                     val row = lines[i].trim()
-                    if (!row.replace("|", "").replace("-", "").replace(":", "").isBlank() || !row.contains("-")) {
-                        if (table.isNotEmpty()) table.append('\n')
-                        table.append(row)
+                    val isSeparator = row.contains("-") && row.replace("|", "").replace("-", "").replace(":", "").isBlank()
+                    if (isSeparator) {
+                        if (rows.size == 1) header = true
+                    } else {
+                        rows.add(row.trim('|').split("|").map { it.trim() })
                     }
                     i++
                 }
-                out.add(MdBlock.Code(formatTable(table.toString())))
+                if (rows.isNotEmpty()) out.add(MdBlock.Table(rows, header))
                 continue
             }
             t.isEmpty() -> flush()
+            Regex("^!\\[([^\\]]*)]\\(([^)\\s]+)\\)$").matches(t) -> {
+                flush()
+                val m = Regex("^!\\[([^\\]]*)]\\(([^)\\s]+)\\)$").find(t)!!
+                out.add(MdBlock.Image(m.groupValues[1], m.groupValues[2]))
+            }
             t.startsWith("#") -> {
                 flush()
                 val level = t.takeWhile { it == '#' }.length.coerceAtMost(6)
@@ -186,6 +198,42 @@ fun inlineMarkdown(text: String, colors: LookColors): AnnotatedString = buildAnn
     }
 }
 
+/** Table with per-column widths from the longest cell; long cells wrap, wide tables scroll sideways. */
+@Composable
+private fun TableView(t: MdBlock.Table, colors: LookColors) {
+    val cols = t.rows.maxOf { it.size }
+    val widths = (0 until cols).map { ci ->
+        val len = t.rows.maxOf { r -> r.getOrNull(ci)?.replace("**", "")?.replace("`", "")?.length ?: 0 }
+        (len.coerceIn(4, 30) * 8 + 20).dp
+    }
+    val line = c(colors.line)
+    Box(
+        Modifier.clip(RoundedCornerShape(9.dp)).border(1.dp, line, RoundedCornerShape(9.dp))
+            .horizontalScroll(rememberScrollState()),
+    ) {
+        Column {
+            t.rows.forEachIndexed { ri, row ->
+                val isHead = t.header && ri == 0
+                Row(
+                    Modifier.height(IntrinsicSize.Min)
+                        .background(if (isHead) c(colors.panel2) else if (ri % 2 == 0) c(colors.panel) else Color.Transparent),
+                ) {
+                    for (ci in 0 until cols) {
+                        Text(
+                            inlineMarkdown(row.getOrNull(ci).orEmpty(), colors),
+                            color = c(colors.fg), fontSize = 13.5.sp, lineHeight = 19.sp,
+                            fontWeight = if (isHead) FontWeight.Bold else null,
+                            modifier = Modifier.width(widths[ci]).fillMaxHeight().padding(horizontal = 8.dp, vertical = 6.dp),
+                        )
+                        if (ci < cols - 1) Box(Modifier.width(1.dp).fillMaxHeight().background(line))
+                    }
+                }
+                if (ri < t.rows.size - 1) Box(Modifier.width(widths.fold(0.dp) { a, w -> a + w } + (cols - 1).dp).height(1.dp).background(line))
+            }
+        }
+    }
+}
+
 @Composable
 fun MarkdownText(text: String, colors: LookColors, modifier: Modifier = Modifier) {
     val blocks = remember(text) { parseBlocks(text) }
@@ -211,6 +259,8 @@ fun MarkdownText(text: String, colors: LookColors, modifier: Modifier = Modifier
                         .horizontalScroll(rememberScrollState()).padding(horizontal = 10.dp, vertical = 8.dp),
                 ) { Text(b.text, color = fg, fontFamily = Mono, fontSize = 12.5.sp, lineHeight = 18.sp, softWrap = false) }
                 MdBlock.Rule -> Box(Modifier.fillMaxWidth().padding(vertical = 4.dp).background(c(colors.line)).padding(top = 1.dp))
+                is MdBlock.Image -> ChatImageFromPath(b.path, b.alt, colors)
+                is MdBlock.Table -> TableView(b, colors)
             }
         }
     }

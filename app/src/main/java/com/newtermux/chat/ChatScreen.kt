@@ -448,6 +448,12 @@ private fun clip(s: String, maxLines: Int): String {
 
 @Composable
 private fun ResultText(item: ToolItem, colors: LookColors, onlyErrors: Boolean = false) {
+    if (item.images.isNotEmpty()) {
+        Spacer(Modifier.height(4.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            item.images.forEach { ChatImageThumb(it) }
+        }
+    }
     val r = item.result ?: return
     if (r.isBlank() || (onlyErrors && !item.isError)) return
     Spacer(Modifier.height(4.dp))

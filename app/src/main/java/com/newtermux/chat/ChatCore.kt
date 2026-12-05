@@ -83,6 +83,8 @@ class ToolItem(override val key: String, name: String) : ChatItem() {
     var isError by mutableStateOf(false)
     var done by mutableStateOf(false)
     var steps by mutableIntStateOf(0)
+    /** Base64 images in the tool result (e.g. a screenshot Claude read), shown as previews. */
+    var images by mutableStateOf<List<String>>(emptyList())
 }
 
 class AskItem(
@@ -580,6 +582,7 @@ class ChatSession(val id: String, val dir: File, private val app: Context) {
                     if (parent != null) continue
                     val t = toolsById[b.optString("tool_use_id")] ?: continue
                     t.result = resultText(b.opt("content"))
+                    t.images = resultImages(b.opt("content"))
                     t.isError = b.optBoolean("is_error")
                     t.done = true
                 }
@@ -602,6 +605,19 @@ class ChatSession(val id: String, val dir: File, private val app: Context) {
             items.add(UserItem("u${counter++}", t, images).also { it.pending = false })
         }
         busy = true
+    }
+
+    private fun resultImages(c: Any?): List<String> {
+        val arr = c as? JSONArray ?: return emptyList()
+        val out = ArrayList<String>()
+        for (i in 0 until arr.length()) {
+            val b = arr.optJSONObject(i) ?: continue
+            if (b.optString("type") == "image") {
+                b.optJSONObject("source")?.optString("data")?.takeIf { it.isNotEmpty() }?.let { out.add(it) }
+            }
+            if (out.size >= 4) break
+        }
+        return out
     }
 
     private fun resultText(c: Any?): String = when (c) {
@@ -652,6 +668,12 @@ rm -f in.fifo runner.pid
 printf '{"type":"nt_exit","code":%s}\n' "${'$'}RC" >> out.jsonl
 """
 
+    /** Tells Claude what the chat screen can show. */
+    private const val CHAT_HINT = "You are running inside the NewTermux chat screen on an Android phone. " +
+        "It renders Markdown, including tables. To show the user an image, save it as a PNG or JPEG file " +
+        "(for example under /sdcard/Download/) and put ![short description](/full/path/to/file.png) on its own line " +
+        "in your reply; the chat displays it inline and the user can tap it to view it full screen."
+
     private fun q(s: String) = "'" + s.replace("'", "'\\''") + "'"
 
     /** Full shell line that starts Claude Code in data mode in the chat's folder. */
@@ -660,6 +682,7 @@ printf '{"type":"nt_exit","code":%s}\n' "${'$'}RC" >> out.jsonl
             append("-p --input-format stream-json --output-format stream-json --verbose")
             append(" --include-partial-messages --replay-user-messages --permission-prompt-tool stdio")
             append(" --allow-dangerously-skip-permissions --permission-mode ").append(q(mode))
+            append(" --append-system-prompt ").append(q(CHAT_HINT))
             if (!resume.isNullOrEmpty()) append(" --resume ").append(q(resume))
         }
         return if (LookSettings.isProotCommand(base)) {
