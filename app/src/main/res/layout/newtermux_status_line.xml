@@ -1,7 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Status line layout (Settings → Appearance → Layout): replaces the top toolbar and session
      previews with one line at the bottom. The toolbar buttons are moved into status_buttons at
-     runtime by TermuxActivity.setStatusLineMode(). -->
+     runtime by TermuxActivity.setStatusLineMode(). When tabs + buttons don't fit one line,
+     TermuxActivity.fitStatusLine() moves status_tabs_scroll into status_tabs_line and spreads the
+     buttons evenly across status_dock_row. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/newtermux_status_line"
     android:layout_width="match_parent"
@@ -16,6 +18,24 @@
         android:background="@color/nt_divider" />
 
     <LinearLayout
+        android:id="@+id/status_tabs_line"
+        android:layout_width="match_parent"
+        android:layout_height="36dp"
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
+        android:paddingStart="4dp"
+        android:paddingEnd="4dp"
+        android:visibility="gone" />
+
+    <View
+        android:id="@+id/status_tabs_divider"
+        android:layout_width="match_parent"
+        android:layout_height="1dp"
+        android:background="@color/nt_divider"
+        android:visibility="gone" />
+
+    <LinearLayout
+        android:id="@+id/status_dock_row"
         android:layout_width="match_parent"
         android:layout_height="40dp"
         android:orientation="horizontal"

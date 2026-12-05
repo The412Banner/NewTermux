@@ -5,6 +5,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -198,40 +199,64 @@ fun inlineMarkdown(text: String, colors: LookColors): AnnotatedString = buildAnn
     }
 }
 
-/** Table with per-column widths from the longest cell; long cells wrap, wide tables scroll sideways. */
+/**
+ * Table that fits the available width: columns start at a width from their longest cell and,
+ * when the table is too wide, shrink (long cells wrap) but not below MIN_COL_DP. Only a table
+ * whose columns still don't fit at that size scrolls sideways.
+ */
 @Composable
 private fun TableView(t: MdBlock.Table, colors: LookColors) {
     val cols = t.rows.maxOf { it.size }
-    val widths = (0 until cols).map { ci ->
+    val natural = (0 until cols).map { ci ->
         val len = t.rows.maxOf { r -> r.getOrNull(ci)?.replace("**", "")?.replace("`", "")?.length ?: 0 }
-        (len.coerceIn(4, 30) * 8 + 20).dp
+        (len.coerceIn(4, 30) * 8 + 20).toFloat()
     }
     val line = c(colors.line)
-    Box(
-        Modifier.clip(RoundedCornerShape(9.dp)).border(1.dp, line, RoundedCornerShape(9.dp))
-            .horizontalScroll(rememberScrollState()),
-    ) {
-        Column {
-            t.rows.forEachIndexed { ri, row ->
-                val isHead = t.header && ri == 0
-                Row(
-                    Modifier.height(IntrinsicSize.Min)
-                        .background(if (isHead) c(colors.panel2) else if (ri % 2 == 0) c(colors.panel) else Color.Transparent),
-                ) {
-                    for (ci in 0 until cols) {
-                        Text(
-                            inlineMarkdown(row.getOrNull(ci).orEmpty(), colors),
-                            color = c(colors.fg), fontSize = 13.5.sp, lineHeight = 19.sp,
-                            fontWeight = if (isHead) FontWeight.Bold else null,
-                            modifier = Modifier.width(widths[ci]).fillMaxHeight().padding(horizontal = 8.dp, vertical = 6.dp),
-                        )
-                        if (ci < cols - 1) Box(Modifier.width(1.dp).fillMaxHeight().background(line))
+    BoxWithConstraints {
+        // room for the cells: the width minus the 1dp lines between columns (and 1dp slack for rounding)
+        val room = if (constraints.hasBoundedWidth) maxWidth.value - (cols - 1) - 1f else Float.MAX_VALUE
+        val widths = fitColumns(natural, room)
+        val scroll = widths.sum() > room + 0.5f
+        Box(
+            Modifier.clip(RoundedCornerShape(9.dp)).border(1.dp, line, RoundedCornerShape(9.dp))
+                .then(if (scroll) Modifier.horizontalScroll(rememberScrollState()) else Modifier),
+        ) {
+            Column {
+                t.rows.forEachIndexed { ri, row ->
+                    val isHead = t.header && ri == 0
+                    Row(
+                        Modifier.height(IntrinsicSize.Min)
+                            .background(if (isHead) c(colors.panel2) else if (ri % 2 == 0) c(colors.panel) else Color.Transparent),
+                    ) {
+                        for (ci in 0 until cols) {
+                            Text(
+                                inlineMarkdown(row.getOrNull(ci).orEmpty(), colors),
+                                color = c(colors.fg), fontSize = 13.5.sp, lineHeight = 19.sp,
+                                fontWeight = if (isHead) FontWeight.Bold else null,
+                                modifier = Modifier.width(widths[ci].dp).fillMaxHeight().padding(horizontal = 8.dp, vertical = 6.dp),
+                            )
+                            if (ci < cols - 1) Box(Modifier.width(1.dp).fillMaxHeight().background(line))
+                        }
                     }
+                    if (ri < t.rows.size - 1) Box(Modifier.width((widths.sum() + cols - 1).dp).height(1.dp).background(line))
                 }
-                if (ri < t.rows.size - 1) Box(Modifier.width(widths.fold(0.dp) { a, w -> a + w } + (cols - 1).dp).height(1.dp).background(line))
             }
         }
     }
+}
+
+private const val MIN_COL_DP = 64f
+
+/** Shrinks columns to [room]: each keeps min(own width, MIN_COL_DP) and shares the rest by how much wider it wanted to be. */
+internal fun fitColumns(natural: List<Float>, room: Float): List<Float> {
+    if (natural.sum() <= room) return natural
+    val mins = natural.map { minOf(it, MIN_COL_DP) }
+    val extra = room - mins.sum()
+    if (extra <= 0f) return mins
+    val flex = natural.indices.map { natural[it] - mins[it] }
+    val flexSum = flex.sum()
+    if (flexSum <= 0f) return mins
+    return natural.indices.map { mins[it] + extra * flex[it] / flexSum }
 }
 
 @Composable

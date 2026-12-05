@@ -230,6 +230,12 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
     /** Claude chat, shell cards, landscape split and terminal look (see com.newtermux.modern). */
     private com.newtermux.modern.ModernHost mModernHost;
     private boolean mStatusLineMode = false;
+    /** Width + shown-button count the status line was last fitted for (see fitStatusLine). */
+    private int mStatusFitKey = -1;
+    /** Room the top bar name was last fitted for (see fitAppTitle). */
+    private int mTitleFitWidth = -1;
+    /** Tabs need at least this much width (dp) beside the buttons, else the status line uses two lines. */
+    private static final int STATUS_TABS_MIN_DP = 124;
     private boolean mSystemBarsHidden = false;
     // Toolbar button layout params saved while the buttons live in the status line
     private final java.util.Map<Integer, ViewGroup.LayoutParams> mToolbarButtonParams = new java.util.HashMap<>();
@@ -514,10 +520,10 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
         int color = NewTermuxTheme.getAccentColor(this);
 
         // AC toggle button
-        android.widget.TextView btnAC = findViewById(R.id.btn_autocorrect_toggle);
+        ImageButton btnAC = findViewById(R.id.btn_autocorrect_toggle);
         if (btnAC != null) {
             boolean acOn = mTerminalView != null && mTerminalView.isKeyboardSuggestionsEnabled();
-            btnAC.setTextColor(acOn ? color : getResources().getColor(R.color.nt_on_surface, getTheme()));
+            btnAC.setColorFilter(acOn ? color : getResources().getColor(R.color.nt_on_surface, getTheme()));
         }
 
         // STT button (idle state)
@@ -910,7 +916,7 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
             btnSettings.setOnClickListener(v -> openSettings());
         }
 
-        android.widget.TextView btnAC = findViewById(R.id.btn_autocorrect_toggle);
+        ImageButton btnAC = findViewById(R.id.btn_autocorrect_toggle);
         if (btnAC != null) {
             // Apply saved AC state
             boolean acEnabled = NewTermuxSettings.isKeyboardSuggestionsEnabled(this);
@@ -922,9 +928,8 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
                 mTerminalView.setKeyboardSuggestionsEnabled(nowEnabled);
                 if (mAutoCorrectHandler != null) mAutoCorrectHandler.setEnabled(nowEnabled);
                 NewTermuxSettings.setKeyboardSuggestions(this, nowEnabled);
-                int color = getResources().getColor(
-                    nowEnabled ? R.color.nt_primary : R.color.nt_on_surface, getTheme());
-                btnAC.setTextColor(color);
+                btnAC.setColorFilter(nowEnabled ? NewTermuxTheme.getAccentColor(this)
+                    : getResources().getColor(R.color.nt_on_surface, getTheme()));
             });
         }
 
@@ -961,6 +966,22 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
                 return true;
             });
         }
+
+        // Long-press shows the button's name (icons only); buttons with their own long-press keep it
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+            for (int id : new int[]{R.id.btn_autocorrect_toggle, R.id.btn_packages_menu, R.id.btn_clear_terminal,
+                    R.id.btn_stt, R.id.btn_root_toggle, R.id.btn_settings, R.id.btn_new_chat, R.id.btn_new_session,
+                    R.id.status_btn_drawer, R.id.status_btn_deck, R.id.status_btn_keys}) {
+                View b = findViewById(id);
+                if (b != null && b.getContentDescription() != null) b.setTooltipText(b.getContentDescription());
+            }
+        }
+        // Re-fit the top bar name and the status line whenever a layout pass changes their room
+        View rootView = findViewById(R.id.activity_termux_root_view);
+        if (rootView != null) rootView.getViewTreeObserver().addOnGlobalLayoutListener(() -> {
+            fitAppTitle();
+            fitStatusLine();
+        });
 
         // Session pip row
         mSessionPipContainer = findViewById(R.id.session_pip_container);
@@ -1428,7 +1449,85 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
         header.setVisibility(on ? View.GONE : View.VISIBLE);
         statusLine.setVisibility(on ? View.VISIBLE : View.GONE);
         mStatusLineMode = on;
+        mStatusFitKey = -1;
         updateSessionTabs();
+    }
+
+    /** Top bar: show the app name when it fits on one line next to the buttons, else the logo, else nothing. */
+    private void fitAppTitle() {
+        View box = findViewById(R.id.app_title_box);
+        TextView title = findViewById(R.id.tv_app_title);
+        View logo = findViewById(R.id.iv_app_logo);
+        if (box == null || title == null || logo == null || box.getWidth() == mTitleFitWidth) return;
+        int room = box.getWidth();
+        mTitleFitWidth = room;
+        boolean fits = title.getPaint().measureText(title.getText().toString()) <= room;
+        title.setVisibility(fits ? View.VISIBLE : View.GONE);
+        int logoSize = (int) (26 * getResources().getDisplayMetrics().density);
+        logo.setVisibility(!fits && room >= logoSize ? View.VISIBLE : View.GONE);
+    }
+
+    /**
+     * Status line: one line (drawer, tabs, buttons, keys) when the tabs keep at least
+     * STATUS_TABS_MIN_DP next to the buttons; otherwise the tabs get their own line above and the
+     * buttons are spread evenly across the full width. Only re-applied when the width or the
+     * number of shown buttons changes.
+     */
+    private void fitStatusLine() {
+        if (!mStatusLineMode) return;
+        LinearLayout dock = findViewById(R.id.status_dock_row);
+        LinearLayout tabsLine = findViewById(R.id.status_tabs_line);
+        View tabsDivider = findViewById(R.id.status_tabs_divider);
+        View tabsScroll = findViewById(R.id.status_tabs_scroll);
+        LinearLayout buttons = findViewById(R.id.status_buttons);
+        if (dock == null || tabsLine == null || tabsDivider == null || tabsScroll == null || buttons == null) return;
+        int width = dock.getWidth() - dock.getPaddingLeft() - dock.getPaddingRight();
+        if (width <= 0) return;
+
+        int fixed = 0;
+        for (int i = 0; i < dock.getChildCount(); i++) {
+            View c = dock.getChildAt(i);
+            if (c != tabsScroll && c != buttons && c.getVisibility() != View.GONE) fixed++;
+        }
+        int shown = 0;
+        for (int i = 0; i < buttons.getChildCount(); i++)
+            if (buttons.getChildAt(i).getVisibility() != View.GONE) shown++;
+        int key = (width * 32 + fixed) * 32 + shown;
+        if (key == mStatusFitKey) return;
+        mStatusFitKey = key;
+
+        float density = getResources().getDisplayMetrics().density;
+        int icon = (int) (40 * density);
+        boolean twoLines = width < (int) (((fixed + shown) * 40 + STATUS_TABS_MIN_DP) * density);
+
+        if (tabsScroll.getParent() != (twoLines ? tabsLine : dock)) {
+            ((ViewGroup) tabsScroll.getParent()).removeView(tabsScroll);
+            if (twoLines) {
+                tabsLine.addView(tabsScroll, new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+            } else {
+                // back to its place right after the drawer button
+                dock.addView(tabsScroll, 1, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
+            }
+        }
+        tabsLine.setVisibility(twoLines ? View.VISIBLE : View.GONE);
+        tabsDivider.setVisibility(twoLines ? View.VISIBLE : View.GONE);
+
+        for (int i = 0; i < dock.getChildCount(); i++) {
+            View c = dock.getChildAt(i);
+            if (c == tabsScroll) continue;
+            if (c == buttons) {
+                c.setLayoutParams(twoLines
+                        ? new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, shown)
+                        : new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT));
+            } else {
+                c.setLayoutParams(twoLines ? new LinearLayout.LayoutParams(0, icon, 1f) : new LinearLayout.LayoutParams(icon, icon));
+            }
+        }
+        for (int i = 0; i < buttons.getChildCount(); i++) {
+            buttons.getChildAt(i).setLayoutParams(twoLines
+                    ? new LinearLayout.LayoutParams(0, icon, 1f) : new LinearLayout.LayoutParams(icon, icon));
+        }
     }
 
     private void showSessionPopupMenu(View anchor, TerminalSession session) {
