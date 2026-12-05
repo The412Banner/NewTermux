@@ -1,5 +1,12 @@
 # NewTermux Progress Log
 
+## 2026-12-05 — ChaliceChore PRs: reviews posted, #24 + #25 tested and merged (main)
+- Re-reviewed #24–#27 against main 7410d2f (= installed 2.1.0-pre.1 app code); all merge cleanly; all four together build (feature/chalice-prs-combined-test c06b827, CI 47551924792).
+- User: post the reviews, merge #24 + #25 after a device test, ChaliceChore fixes #26/#27, #27's default is his call.
+- Reviews posted: #24 approved, #25 approved, #26 changes requested (templates file can be wiped by one bad entry; symlinked termux.properties; duplicate-name crash), #27 changes requested (key bar colour set by both ModernHost.applyKeys and applyExtraKeysColors; default on vs description; unused themeColors(); swipe popup at 15 %).
+- Test build feature/pr24-25-test 2e14cea (main + #24 + #25), CI 47553670884, installed on the Pocket FIT 13:31 EST. #24: running session (sleep 999) closed from the tab menu → tab and process gone, no "[Process completed]". #25: with rounded keys off a pressed key keeps the untouched keys' background (pixel check); rounded keys switched back on.
+- Merged on GitHub (merge commits): #24 → 668f6ac, #25 → e7a5cb4; backup refs/backup/20261205/main-before-pr24-pr25 = 7410d2f; main tree = tested build tree (9a06508); main CI 47554514160 green. Not released (2.1.0-pre.1 stays the newest pre-release).
+
 ## 2026-12-05 — Merged + pre-release v2.1.0-pre.1 + dependabot (main, released as pre-release)
 - User go: "finish everything you just mentioned … hand me finished working installed app".
 - Backup `refs/backup/20261205/main-before-new-look` = 33c9a7fc; main fast-forwarded to feature/new-look 7f06c866 (tree = tested build ad9270f + PROGRESS_LOG only).
