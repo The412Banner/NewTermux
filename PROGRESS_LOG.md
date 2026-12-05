@@ -1,9 +1,10 @@
 # NewTermux Progress Log
 
-## 2026-12-05 — Chat image viewer: Saved state (feature/new-look, building)
+## 2026-12-05 — Chat image viewer: Saved state (feature/new-look, device-proven)
 - Why: user — the Save button should read Saved when that picture is already in Pictures/NewTermux and still there.
 - Built 3693b16: content hash (SHA-256) → saved name + MediaStore uri in prefs `newtermux_saved_images`; check = file exists (folder readable) or MediaStore row exists; folder scan by size + hash also finds pictures saved with earlier builds; deleted file → Save again. Button: ✓ Saved (green), tap shows where it is.
-- CI: run 47491354544 (running). Device test: not yet.
+- CI: run 47491354544 GREEN. APK NewTermux-new-look-3693b165.apk (sha 1e8f1460…, CI = host = device), installed on the Pocket FIT 02:01 EST.
+- Device test: 02:04 EST user screenshot — ✓ Saved shown for a picture saved at 01:51 with the previous build (found by content). The 01:51 save itself is confirmed by the file in Pictures/NewTermux. Not tested: delete the file → button back to Save.
 
 ## 2026-12-04 — New look: terminal look + Claude chat + shell cards + landscape split (feature/new-look, CI GREEN a27da81a, APK staged, NOT device-tested)
 
