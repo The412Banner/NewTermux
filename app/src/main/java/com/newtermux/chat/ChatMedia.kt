@@ -8,6 +8,15 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material3.Icon
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.platform.LocalContext
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -88,6 +97,52 @@ object ChatMedia {
         }.getOrNull()?.also { cache.put(key, it) }
     }
 
+    private fun mimeOf(name: String, head: ByteArray?): String {
+        if (head != null && head.size >= 4) {
+            if (head[0] == 0x89.toByte() && head[1] == 'P'.code.toByte()) return "image/png"
+            if (head[0] == 0xFF.toByte() && head[1] == 0xD8.toByte()) return "image/jpeg"
+            if (head[0] == 'G'.code.toByte() && head[1] == 'I'.code.toByte()) return "image/gif"
+            if (head[0] == 'R'.code.toByte() && head[1] == 'I'.code.toByte()) return "image/webp"
+        }
+        return when (name.substringAfterLast('.', "").lowercase()) {
+            "jpg", "jpeg" -> "image/jpeg"
+            "webp" -> "image/webp"
+            "gif" -> "image/gif"
+            else -> "image/png"
+        }
+    }
+
+    /**
+     * Saves the original image bytes to Pictures/NewTermux (shows up in the gallery).
+     * Returns where it went, or null on failure. Runs on a background thread.
+     */
+    fun saveToPictures(ctx: android.content.Context, bytes: ByteArray, nameHint: String): String? = runCatching {
+        val mime = mimeOf(nameHint, bytes.copyOfRange(0, minOf(8, bytes.size)))
+        val ext = when (mime) { "image/jpeg" -> "jpg"; "image/webp" -> "webp"; "image/gif" -> "gif"; else -> "png" }
+        val stamp = java.text.SimpleDateFormat("yyyyMMdd-HHmmss", java.util.Locale.US).format(java.util.Date())
+        val name = "NewTermux-$stamp.$ext"
+        if (android.os.Build.VERSION.SDK_INT >= 29) {
+            val values = android.content.ContentValues().apply {
+                put(android.provider.MediaStore.Images.Media.DISPLAY_NAME, name)
+                put(android.provider.MediaStore.Images.Media.MIME_TYPE, mime)
+                put(android.provider.MediaStore.Images.Media.RELATIVE_PATH, android.os.Environment.DIRECTORY_PICTURES + "/NewTermux")
+            }
+            val uri = ctx.contentResolver.insert(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) ?: return null
+            ctx.contentResolver.openOutputStream(uri)?.use { it.write(bytes) } ?: return null
+        } else {
+            val dir = File(android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_PICTURES), "NewTermux")
+            dir.mkdirs()
+            val f = File(dir, name)
+            f.writeBytes(bytes)
+            android.media.MediaScannerConnection.scanFile(ctx, arrayOf(f.path), arrayOf(mime), null)
+        }
+        "Pictures/NewTermux/$name"
+    }.getOrNull()
+
+    fun fileBytes(path: String): ByteArray? = resolve(path)?.let { f -> runCatching { f.readBytes() }.getOrNull() }
+
+    fun base64Bytes(data: String): ByteArray? = runCatching { Base64.decode(data, Base64.DEFAULT) }.getOrNull()
+
     fun loadBase64(data: String, maxEdge: Int): Bitmap? {
         val key = "b:${data.length}:${data.hashCode()}:$maxEdge"
         cache.get(key)?.let { return it }
@@ -124,7 +179,7 @@ fun ChatImageFromPath(path: String, alt: String, colors: LookColors) {
             .aspectRatio(b.width.toFloat() / b.height.coerceAtLeast(1), matchHeightConstraintsFirst = true)
             .clip(RoundedCornerShape(12.dp)).clickable { full = true },
     )
-    if (full) FullScreenImage(b) { full = false }
+    if (full) FullScreenImage(b, onSave = { ctx -> ChatMedia.fileBytes(path)?.let { ChatMedia.saveToPictures(ctx, it, path) } }) { full = false }
 }
 
 /** Small preview of a base64 image (from a tool result). Tap to view full screen. */
@@ -139,17 +194,47 @@ fun ChatImageThumb(base64: String, size: Dp = 96.dp) {
         b, null, contentScale = ContentScale.Crop,
         modifier = Modifier.size(size).clip(RoundedCornerShape(10.dp)).clickable { full = true },
     )
-    if (full) FullScreenImage(b) { full = false }
+    if (full) FullScreenImage(b, onSave = { ctx -> ChatMedia.base64Bytes(base64)?.let { ChatMedia.saveToPictures(ctx, it, "image.png") } }) { full = false }
 }
 
+/** Full-screen viewer: tap the picture to close, Save puts the original into Pictures/NewTermux. */
 @Composable
-fun FullScreenImage(bitmap: ImageBitmap, onClose: () -> Unit) {
+fun FullScreenImage(
+    bitmap: ImageBitmap,
+    onSave: ((android.content.Context) -> String?)? = null,
+    onClose: () -> Unit,
+) {
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        val ctx = LocalContext.current
+        val scope = rememberCoroutineScope()
+        var saving by remember { mutableStateOf(false) }
         Box(
             Modifier.fillMaxSize().background(Color.Black).clickable(onClick = onClose),
             contentAlignment = Alignment.Center,
         ) {
             Image(bitmap, null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
+            if (onSave != null) {
+                Row(
+                    Modifier.align(Alignment.TopEnd).padding(16.dp).clip(RoundedCornerShape(50))
+                        .background(Color(0xCC222222)).clickable(enabled = !saving) {
+                            saving = true
+                            scope.launch {
+                                val where = withContext(Dispatchers.IO) { onSave(ctx) }
+                                saving = false
+                                android.widget.Toast.makeText(
+                                    ctx, if (where != null) "Saved to $where" else "Could not save the image",
+                                    android.widget.Toast.LENGTH_SHORT,
+                                ).show()
+                            }
+                        }
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(Icons.Filled.Download, null, tint = Color.White, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(if (saving) "Saving…" else "Save", color = Color.White, fontSize = 15.sp)
+                }
+            }
         }
     }
 }
