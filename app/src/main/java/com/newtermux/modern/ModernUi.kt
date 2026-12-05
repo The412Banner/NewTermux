@@ -30,6 +30,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -54,15 +55,20 @@ fun c(argb: Int) = Color(argb)
  */
 @Composable
 fun StickToBottom(listState: LazyListState, vararg keys: Any?) {
+    // Starts pinned: a screen that is (re)opened shows the newest item.
     var stick by remember { mutableStateOf(true) }
     LaunchedEffect(listState) {
-        snapshotFlow { listState.isScrollInProgress }.collect { scrolling ->
-            if (!scrolling) stick = !listState.canScrollForward
-        }
+        // Only a real scroll (in progress -> stopped) decides; the first "not scrolling" value
+        // arrives while a freshly built list still sits at the top and must not unpin it.
+        snapshotFlow { listState.isScrollInProgress }
+            .distinctUntilChanged()
+            .drop(1)
+            .collect { scrolling -> if (!scrolling) stick = !listState.canScrollForward }
     }
     LaunchedEffect(*keys) { if (stick) scrollToEnd(listState) }
     LaunchedEffect(listState) {
-        snapshotFlow { listState.layoutInfo.viewportSize.height }
+        // Follows the first layout (items appear), later item count changes and the keyboard.
+        snapshotFlow { listState.layoutInfo.viewportSize.height to listState.layoutInfo.totalItemsCount }
             .distinctUntilChanged()
             .collect { if (stick) scrollToEnd(listState) }
     }
