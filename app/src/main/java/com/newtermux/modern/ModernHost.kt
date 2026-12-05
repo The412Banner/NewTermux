@@ -61,7 +61,19 @@ class ModernHost(private val activity: TermuxActivity) {
     /** 0 nothing, 1 chat, 2 shell cards. */
     private var overlayMode by mutableIntStateOf(0)
 
+    companion object {
+        private const val KEY_CRASH_OFF = "crash_turned_off"
+        @Volatile private var guardInstalled = false
+        @Volatile private var current: ModernHost? = null
+    }
+
     init {
+        current = this
+        installCrashGuard()
+        if (LookSettings.prefs(activity).getBoolean(KEY_CRASH_OFF, false)) {
+            LookSettings.prefs(activity).edit().putBoolean(KEY_CRASH_OFF, false).apply()
+            android.widget.Toast.makeText(activity, "Shell cards were turned off after a crash", android.widget.Toast.LENGTH_LONG).show()
+        }
         ChatManager.init(activity)
         val overlayCompose = ComposeView(activity).apply {
             setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
@@ -75,6 +87,42 @@ class ModernHost(private val activity: TermuxActivity) {
         splitPane.addView(splitCompose, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         cardsChip.setOnClickListener { activity.currentSession?.let { setCardsMode(it, true) } }
         if (LookSettings.shellCards(activity)) ShellMarks.refreshHookFile()
+    }
+
+    /**
+     * If the app crashes while chat/cards are shown (or in their code), turn shell cards off before
+     * the process dies, so the next start opens the plain terminal instead of crashing again.
+     */
+    private fun installCrashGuard() {
+        if (guardInstalled) return
+        guardInstalled = true
+        val prefs = LookSettings.prefs(activity.applicationContext)
+        val previous = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { thread, error ->
+            try {
+                val host = current
+                val overlayShown = host != null && (host.overlayMode != 0 || host.splitPane.visibility == View.VISIBLE)
+                if (overlayShown || fromNewLook(error)) {
+                    prefs.edit().putBoolean(LookSettings.KEY_CARDS, false).putBoolean(KEY_CRASH_OFF, true).commit()
+                }
+            } catch (_: Throwable) {
+            }
+            previous?.uncaughtException(thread, error)
+        }
+    }
+
+    private fun fromNewLook(error: Throwable): Boolean {
+        var e: Throwable? = error
+        var depth = 0
+        while (e != null && depth++ < 8) {
+            if (e.stackTrace.any {
+                    val c = it.className
+                    c.startsWith("com.newtermux.cards") || c.startsWith("com.newtermux.chat") ||
+                        c.startsWith("com.newtermux.modern") || c.startsWith("androidx.compose")
+                }) return true
+            e = e.cause
+        }
+        return false
     }
 
     @Composable
