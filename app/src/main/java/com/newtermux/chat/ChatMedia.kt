@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.rememberCoroutineScope
@@ -26,6 +27,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -129,15 +131,67 @@ object ChatMedia {
             }
             val uri = ctx.contentResolver.insert(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) ?: return null
             ctx.contentResolver.openOutputStream(uri)?.use { it.write(bytes) } ?: return null
+            recordSaved(ctx, bytes, name, uri.toString())
         } else {
             val dir = File(android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_PICTURES), "NewTermux")
             dir.mkdirs()
             val f = File(dir, name)
             f.writeBytes(bytes)
             android.media.MediaScannerConnection.scanFile(ctx, arrayOf(f.path), arrayOf(mime), null)
+            recordSaved(ctx, bytes, name, null)
         }
         "Pictures/NewTermux/$name"
     }.getOrNull()
+
+    private fun picturesDir() =
+        File(android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_PICTURES), "NewTermux")
+
+    private fun savedPrefs(ctx: android.content.Context) =
+        ctx.getSharedPreferences("newtermux_saved_images", android.content.Context.MODE_PRIVATE)
+
+    private fun digest(bytes: ByteArray): String =
+        java.security.MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+
+    /** Records "this picture is saved as NAME" so the viewer can show Saved next time. */
+    private fun recordSaved(ctx: android.content.Context, bytes: ByteArray, name: String, uri: String?) {
+        savedPrefs(ctx).edit().putString(digest(bytes), name + "\n" + (uri ?: "")).apply()
+    }
+
+    /** True when the MediaStore entry we created still exists (works without storage permission). */
+    private fun uriAlive(ctx: android.content.Context, uri: String): Boolean = runCatching {
+        ctx.contentResolver.query(android.net.Uri.parse(uri), arrayOf(android.provider.BaseColumns._ID), null, null, null)
+            ?.use { it.moveToFirst() } ?: false
+    }.getOrDefault(false)
+
+    /**
+     * Where this exact picture is saved in Pictures/NewTermux, or null when it is not there (any more).
+     * Matches by content, so it also finds copies saved before this check existed. Background thread only.
+     */
+    fun savedPlace(ctx: android.content.Context, bytes: ByteArray): String? {
+        val key = digest(bytes)
+        val prefs = savedPrefs(ctx)
+        val dir = picturesDir()
+        val dirReadable = runCatching { dir.isDirectory && dir.canRead() }.getOrDefault(false)
+        prefs.getString(key, null)?.let { entry ->
+            val name = entry.substringBefore('\n')
+            val uri = entry.substringAfter('\n', "")
+            val alive = when {
+                dirReadable -> File(dir, name).isFile
+                uri.isNotEmpty() -> uriAlive(ctx, uri)
+                else -> File(dir, name).isFile
+            }
+            if (alive) return "Pictures/NewTermux/$name"
+            prefs.edit().remove(key).apply()
+        }
+        if (!dirReadable) return null
+        val match = runCatching {
+            dir.listFiles()?.firstOrNull { f ->
+                f.isFile && f.length() == bytes.size.toLong() && runCatching { digest(f.readBytes()) == key }.getOrDefault(false)
+            }
+        }.getOrNull() ?: return null
+        recordSaved(ctx, bytes, match.name, null)
+        return "Pictures/NewTermux/${match.name}"
+    }
 
     fun fileBytes(path: String): ByteArray? = resolve(path)?.let { f -> runCatching { f.readBytes() }.getOrNull() }
 
@@ -179,7 +233,7 @@ fun ChatImageFromPath(path: String, alt: String, colors: LookColors) {
             .aspectRatio(b.width.toFloat() / b.height.coerceAtLeast(1), matchHeightConstraintsFirst = true)
             .clip(RoundedCornerShape(12.dp)).clickable { full = true },
     )
-    if (full) FullScreenImage(b, onSave = { ctx -> ChatMedia.fileBytes(path)?.let { ChatMedia.saveToPictures(ctx, it, path) } }) { full = false }
+    if (full) FullScreenImage(b, bytes = { ChatMedia.fileBytes(path) }, nameHint = path) { full = false }
 }
 
 /** Small preview of a base64 image (from a tool result). Tap to view full screen. */
@@ -194,33 +248,54 @@ fun ChatImageThumb(base64: String, size: Dp = 96.dp) {
         b, null, contentScale = ContentScale.Crop,
         modifier = Modifier.size(size).clip(RoundedCornerShape(10.dp)).clickable { full = true },
     )
-    if (full) FullScreenImage(b, onSave = { ctx -> ChatMedia.base64Bytes(base64)?.let { ChatMedia.saveToPictures(ctx, it, "image.png") } }) { full = false }
+    if (full) FullScreenImage(b, bytes = { ChatMedia.base64Bytes(base64) }, nameHint = "image.png") { full = false }
 }
 
-/** Full-screen viewer: tap the picture to close, Save puts the original into Pictures/NewTermux. */
+/**
+ * Full-screen viewer: tap the picture to close. Save puts the original into Pictures/NewTermux;
+ * the button reads Saved while that copy is still in the folder.
+ */
 @Composable
 fun FullScreenImage(
     bitmap: ImageBitmap,
-    onSave: ((android.content.Context) -> String?)? = null,
+    bytes: (() -> ByteArray?)? = null,
+    nameHint: String = "image.png",
     onClose: () -> Unit,
 ) {
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         val ctx = LocalContext.current
         val scope = rememberCoroutineScope()
         var saving by remember { mutableStateOf(false) }
+        var savedAt by remember { mutableStateOf<String?>(null) }
+        var data by remember { mutableStateOf<ByteArray?>(null) }
+        suspend fun load(): ByteArray? = data ?: withContext(Dispatchers.IO) { bytes?.invoke() }?.also { data = it }
+        if (bytes != null) LaunchedEffect(Unit) {
+            val d = load() ?: return@LaunchedEffect
+            savedAt = withContext(Dispatchers.IO) { ChatMedia.savedPlace(ctx, d) }
+        }
         Box(
             Modifier.fillMaxSize().background(Color.Black).clickable(onClick = onClose),
             contentAlignment = Alignment.Center,
         ) {
             Image(bitmap, null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
-            if (onSave != null) {
+            if (bytes != null) {
+                val saved = savedAt != null
                 Row(
                     Modifier.align(Alignment.TopEnd).padding(16.dp).clip(RoundedCornerShape(50))
-                        .background(Color(0xCC222222)).clickable(enabled = !saving) {
+                        .background(if (saved) Color(0xCC1E5E3A) else Color(0xCC222222))
+                        .clickable(enabled = !saving) {
+                            val already = savedAt
+                            if (already != null) {
+                                android.widget.Toast.makeText(ctx, "Already in $already", android.widget.Toast.LENGTH_SHORT).show()
+                                return@clickable
+                            }
                             saving = true
                             scope.launch {
-                                val where = withContext(Dispatchers.IO) { onSave(ctx) }
+                                val where = load()?.let { d ->
+                                    withContext(Dispatchers.IO) { ChatMedia.saveToPictures(ctx, d, nameHint) }
+                                }
                                 saving = false
+                                savedAt = where
                                 android.widget.Toast.makeText(
                                     ctx, if (where != null) "Saved to $where" else "Could not save the image",
                                     android.widget.Toast.LENGTH_SHORT,
@@ -230,9 +305,12 @@ fun FullScreenImage(
                         .padding(horizontal = 16.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Icon(Icons.Filled.Download, null, tint = Color.White, modifier = Modifier.size(18.dp))
+                    Icon(if (saved) Icons.Filled.Check else Icons.Filled.Download, null, tint = Color.White, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text(if (saving) "Saving…" else "Save", color = Color.White, fontSize = 15.sp)
+                    Text(
+                        when { saving -> "Saving…"; saved -> "Saved"; else -> "Save" },
+                        color = Color.White, fontSize = 15.sp,
+                    )
                 }
             }
         }
