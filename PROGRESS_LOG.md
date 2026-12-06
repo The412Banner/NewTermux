@@ -1,5 +1,10 @@
 # NewTermux Progress Log
 
+## 2026-12-06 — Portrait: status line on two lines always, status bar hide (feature/status-two-lines, building)
+- Why: user 17:1x EST (Red Magic screenshot vs Pocket FIT): sessions should be listed above, icons below. Verified: fitStatusLine (TermuxActivity ~1519 @ 9d24c19) chose two lines only when one line left the tabs < STATUS_TABS_MIN_DP (124 dp): Red Magic 440 dp wide + 10 buttons -> two lines; Pocket FIT 501 dp (1080 px @ 345 dpi) + 6 buttons -> one cramped line, tabs cut off. User "do it".
+- Then user: "hide Android top notification bar also on portrait" -> new setting KEY_HIDE_STATUS_BAR_PORTRAIT (default on), Settings > Status Bar: "Hide in Portrait" (+ existing landscape switch renamed "Hide in Landscape"); applyLayoutMode picks the orientation's switch (onResume re-applies after Settings). Root view fitsSystemWindows (activity_termux.xml:8) -> no overlap with a camera cutout.
+- Built beaa848: portrait twoLines always (fit key includes orientation); landscape unchanged (automatic). CI Build 47709279601 (headSha beaa8481) running. NOT device-tested.
+
 ## 2026-12-05 — Merged: bars + chat tables fit, landscape height (main)
 - User 17:5x EST: "merge it". Backup refs/backup/20261205/main-before-toolbar-fit = ec1ab94. main fast-forwarded to feature/toolbar-fit (d4ba9ec bars/tables + 4018b613 landscape + log commits); app code == the tested build 4018b613 (git diff 4018b613..HEAD outside PROGRESS_LOG is empty).
 - Device-proven on the Red Magic 12 Pro (user screenshots): top bar icons + name (upright + sideways), status line on two lines (upright), landscape (no status bar, tabs in the top bar, no preview row, chat full height with the header words, extra keys under the terminal only). No crashes in logcat after either install.
