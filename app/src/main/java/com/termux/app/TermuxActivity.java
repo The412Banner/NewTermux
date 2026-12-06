@@ -1330,7 +1330,9 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
         // Dual screen with the deck closed: offer a button to put it back on the second screen
         setVisible(R.id.status_btn_deck, dual && !deck);
         applyTopTabs(landscape);
-        setSystemBarsState(deck ? 2 : landscape && NewTermuxSettings.isHideStatusBarLandscape(this) ? 1 : 0);
+        boolean hideStatusBar = landscape ? NewTermuxSettings.isHideStatusBarLandscape(this)
+                : NewTermuxSettings.isHideStatusBarPortrait(this);
+        setSystemBarsState(deck ? 2 : hideStatusBar ? 1 : 0);
         updateOverlayOffset();
     }
 
@@ -1511,10 +1513,11 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
     }
 
     /**
-     * Status line: one line (drawer, tabs, buttons, keys) when the tabs keep at least
-     * STATUS_TABS_MIN_DP next to the buttons; otherwise the tabs get their own line above and the
-     * buttons are spread evenly across the full width. Only re-applied when the width or the
-     * number of shown buttons changes.
+     * Status line: in portrait always two lines, the tabs on their own line above and the buttons
+     * spread evenly across the full width below. In landscape (height is short) one line (drawer,
+     * tabs, buttons, keys) when the tabs keep at least STATUS_TABS_MIN_DP next to the buttons,
+     * otherwise the same two lines. Only re-applied when the width, the orientation or the number
+     * of shown buttons changes.
      */
     private void fitStatusLine() {
         if (!mStatusLineMode) return;
@@ -1535,13 +1538,14 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
         int shown = 0;
         for (int i = 0; i < buttons.getChildCount(); i++)
             if (buttons.getChildAt(i).getVisibility() != View.GONE) shown++;
-        int key = (width * 32 + fixed) * 32 + shown;
+        boolean portrait = getResources().getConfiguration().orientation != Configuration.ORIENTATION_LANDSCAPE;
+        int key = ((width * 32 + fixed) * 32 + shown) * 2 + (portrait ? 1 : 0);
         if (key == mStatusFitKey) return;
         mStatusFitKey = key;
 
         float density = getResources().getDisplayMetrics().density;
         int icon = (int) (40 * density);
-        boolean twoLines = width < (int) (((fixed + shown) * 40 + STATUS_TABS_MIN_DP) * density);
+        boolean twoLines = portrait || width < (int) (((fixed + shown) * 40 + STATUS_TABS_MIN_DP) * density);
 
         if (tabsScroll.getParent() != (twoLines ? tabsLine : dock)) {
             ((ViewGroup) tabsScroll.getParent()).removeView(tabsScroll);

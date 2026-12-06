@@ -410,8 +410,9 @@ private fun FeaturesScreen(activity: Activity, onBack: () -> Unit) {
             NtSwitch(context, NewTermuxSettings.KEY_SESSION_TABS, "Show Session Tabs", "Show session tab chips at the top")
             NtSwitch(context, NewTermuxSettings.KEY_SESSION_RENAME_ENABLED, "Session Renaming", "Long-press a session tab to rename it")
 
-            CategoryHeader("Landscape")
-            NtSwitch(context, NewTermuxSettings.KEY_HIDE_STATUS_BAR_LANDSCAPE, "Hide Status Bar", "Swipe down from the top to show it")
+            CategoryHeader("Status Bar")
+            NtSwitch(context, NewTermuxSettings.KEY_HIDE_STATUS_BAR_PORTRAIT, "Hide in Portrait", "Swipe down from the top to show it")
+            NtSwitch(context, NewTermuxSettings.KEY_HIDE_STATUS_BAR_LANDSCAPE, "Hide in Landscape", null)
 
             CategoryHeader("Startup")
             NtSwitch(context, NewTermuxSettings.KEY_STARTUP_SCRIPT_ENABLED, "Startup Script", "Run ~/.termux/startup-script.sh in each new session")
