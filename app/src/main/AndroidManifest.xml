@@ -127,10 +127,20 @@
 
         <activity
             android:name=".app.activities.ThemePickerActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|density|screenLayout|keyboard|keyboardHidden|navigation"
             android:exported="false"
             android:label="Themes &amp; Colors"
             android:parentActivityName=".app.activities.SettingsActivity"
             android:theme="@style/Theme.NewTermux" />
+
+        <activity
+            android:name=".app.activities.ExtraKeysEditorActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|density|screenLayout|keyboard|keyboardHidden|navigation"
+            android:exported="false"
+            android:label="Extra Keys"
+            android:parentActivityName=".app.activities.ThemePickerActivity"
+            android:theme="@style/Theme.NewTermux"
+            android:windowSoftInputMode="adjustResize" />
 
         <activity
             android:name=".shared.activities.ReportActivity"
