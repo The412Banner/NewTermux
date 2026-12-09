@@ -1,5 +1,14 @@
 # NewTermux Progress Log
 
+## 2026-12-08 — Released: NewTermux 2.1.1 (stable, Latest)
+- User 20:3x EST (from the Odin 3 Portal, after installing main 906ae85 there: "installed, better"): "now this build, release as 2.1.1 stable".
+- Backup refs/backup/20261208/main-before-release-2.1.1 = 906ae85a. Release-cut eea13a501d9f983f0105bf10308f13a215de9c99 "Release 2.1.1 (versionCode 34)" (app/build.gradle only: vc 33 -> 34, versionName 2.1.0 -> 2.1.1). Annotated tag v2.1.1 (object 4ead52fd) -> eea13a50.
+- Release run 48206163689 (headSha eea13a50) GREEN; main Build 48206158252 GREEN. Release published 20:40 EST, not a pre-release, releases/latest = v2.1.1. 10 APKs, all with sha256 digests.
+- Checked: arm64 termux-app_apt-android-7-debug_arm64-v8a.apk sha256 18d3b423...fec6 == GitHub digest; manifest com.termux, versionCode 34, versionName 2.1.1; signing cert SHA-256 B6DA0148... == installed builds (update keeps data).
+- Contents since 2.1.0 = d4ba9ec (top bar icons, status line fit, chat tables fit), 4018b61 (landscape height), beaa848 (portrait two-line status line, Hide in Portrait) + docs screenshots. Same app code as 906ae85 (device-tested on the Odin 3 Portal, Duo; beaa848 on FIT, Elite, Red Magic).
+- Notes: plain two-sentence opening, What's new, credits (Material Icons, Apache 2.0), install text, compare link.
+- Not tested: the 2.1.1 release APK itself on a device; the in-app updater offering 2.1.1 (by code: 2.1.0+meta < 2.1.1, asset name unchanged).
+
 ## 2026-12-06 — Merged: portrait two-line status line + status bar hide (main)
 - User 17:5x EST: "merge new termux to main". Backup refs/backup/20261206/main-before-status-two-lines = 9d24c19. main fast-forwarded to feature/status-two-lines (beaa848 + log commits); app code == the tested build beaa848 (git diff beaa8481..HEAD outside PROGRESS_LOG is empty).
 - Pocket FIT install verified 17:5x EST: install log Success (17:46:38 EST), versionName 2.1.0+beaa848; no com.termux crash after the install. All 3 devices (FIT, Elite, Red Magic) run beaa848.
