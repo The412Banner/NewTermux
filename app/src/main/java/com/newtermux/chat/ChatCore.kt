@@ -37,6 +37,10 @@ class UserItem(
     val imageCount: Int = 0,
     /** Small previews of attached images (only for messages sent in this app run). */
     val thumbs: List<android.graphics.Bitmap> = emptyList(),
+    /** The attached images themselves (base64), for the full-screen viewer; same run only. */
+    val fullImages: List<String> = emptyList(),
+    /** Attached videos (same run only); their still frames are in the image count. */
+    val videos: List<ChatVideo> = emptyList(),
 ) : ChatItem() {
     var pending by mutableStateOf(true)
     /** Typed while offline; waits in the chat until a network is back. */
@@ -45,6 +49,108 @@ class UserItem(
 
 /** An image attached to a chat message: JPEG/PNG bytes as base64 plus a small preview. */
 class ChatImage(val base64: String, val mediaType: String, val thumb: android.graphics.Bitmap)
+
+/**
+ * A video attached to a chat message: copied to Download/NewTermux/Videos ([path], what Claude is told to open, and
+ * [uri], what the player opens), a preview and a few still frames sent along as images so Claude sees it at once.
+ */
+class ChatVideo(
+    val path: String,
+    val uri: android.net.Uri,
+    val thumb: android.graphics.Bitmap,
+    val frames: List<ChatImage>,
+    val durationMs: Long,
+    val width: Int,
+    val height: Int,
+    val bytes: Long,
+) {
+    /** The line added to the message so Claude knows where the video is. */
+    fun line(): String {
+        val sec = durationMs / 1000
+        val len = if (sec >= 3600) "%d:%02d:%02d".format(sec / 3600, sec / 60 % 60, sec % 60) else "%d:%02d".format(sec / 60, sec % 60)
+        val mb = bytes / (1024.0 * 1024.0)
+        return "[Video: $path · $len · ${width}x$height · ${"%.1f".format(mb)} MB · ${frames.size} still frames attached]"
+    }
+
+    fun lengthText(): String { val sec = durationMs / 1000; return "%d:%02d".format(sec / 60, sec % 60) }
+}
+
+object ChatVideos {
+    private const val FRAME_EDGE = 1024
+
+    /**
+     * Copies the video at [uri] into Download/NewTermux/Videos and takes up to 4 still frames spread over it. Blocks:
+     * IO thread only. Null when it cannot be read or copied.
+     */
+    fun load(ctx: Context, uri: android.net.Uri): ChatVideo? = runCatching {
+        val cr = ctx.contentResolver
+        val stamp = java.text.SimpleDateFormat("yyyyMMdd-HHmmss", java.util.Locale.US).format(java.util.Date())
+        val mime = cr.getType(uri)?.takeIf { it.startsWith("video/") } ?: "video/mp4"
+        val ext = android.webkit.MimeTypeMap.getSingleton().getExtensionFromMimeType(mime) ?: "mp4"
+        val name = "NewTermux-$stamp-${(System.nanoTime() % 1000).toString().padStart(3, '0')}.$ext"
+        val (outUri, path) = copyToDownloads(ctx, uri, name, mime) ?: return null
+        val mmr = android.media.MediaMetadataRetriever()
+        try {
+            mmr.setDataSource(ctx, uri)
+            val dur = mmr.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+            var w = mmr.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: 0
+            var h = mmr.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: 0
+            val rot = mmr.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull() ?: 0
+            if (rot == 90 || rot == 270) { val t = w; w = h; h = t }
+            val count = when { dur >= 8000 -> 4; dur >= 3000 -> 2; else -> 1 }
+            val frames = (0 until count).mapNotNull { i ->
+                val atUs = if (count == 1) 0L else dur * 1000L * (2 * i + 1) / (2 * count)
+                mmr.getFrameAtTime(atUs, android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC)?.let { frame(it) }
+            }
+            val first = frames.firstOrNull()?.thumb ?: mmr.frameAtTime?.let { thumbOf(it) } ?: return null
+            val size = runCatching { cr.openAssetFileDescriptor(outUri, "r")?.use { it.length } }.getOrNull() ?: 0L
+            ChatVideo(path, outUri, first, frames, dur, w, h, size)
+        } finally {
+            runCatching { mmr.release() }
+        }
+    }.getOrNull()
+
+    private fun frame(b: android.graphics.Bitmap): ChatImage {
+        val edge = maxOf(b.width, b.height)
+        val bmp = if (edge > FRAME_EDGE) {
+            val f = FRAME_EDGE.toFloat() / edge
+            android.graphics.Bitmap.createScaledBitmap(b, (b.width * f).toInt().coerceAtLeast(1), (b.height * f).toInt().coerceAtLeast(1), true)
+        } else b
+        val out = java.io.ByteArrayOutputStream()
+        bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 80, out)
+        return ChatImage(android.util.Base64.encodeToString(out.toByteArray(), android.util.Base64.NO_WRAP), "image/jpeg", thumbOf(bmp))
+    }
+
+    private fun thumbOf(b: android.graphics.Bitmap): android.graphics.Bitmap {
+        val tf = 240f / maxOf(b.width, b.height)
+        return if (tf < 1f) android.graphics.Bitmap.createScaledBitmap(b, (b.width * tf).toInt().coerceAtLeast(1), (b.height * tf).toInt().coerceAtLeast(1), true) else b
+    }
+
+    /** The copy in Download/NewTermux/Videos: its content URI and the path Claude opens (/sdcard/...). */
+    private fun copyToDownloads(ctx: Context, src: android.net.Uri, name: String, mime: String): Pair<android.net.Uri, String>? {
+        val cr = ctx.contentResolver
+        val rel = android.os.Environment.DIRECTORY_DOWNLOADS + "/NewTermux/Videos"
+        if (android.os.Build.VERSION.SDK_INT >= 29) {
+            val values = android.content.ContentValues().apply {
+                put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, name)
+                put(android.provider.MediaStore.MediaColumns.MIME_TYPE, mime)
+                put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH, rel)
+            }
+            val out = cr.insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: return null
+            val ok = cr.openInputStream(src)?.use { input -> cr.openOutputStream(out)?.use { input.copyTo(it, 1 shl 16); true } } == true
+            if (!ok) { runCatching { cr.delete(out, null, null) }; return null }
+            // The name the media store kept (it renames on a clash).
+            val kept = cr.query(out, arrayOf(android.provider.MediaStore.MediaColumns.DISPLAY_NAME), null, null, null)
+                ?.use { c -> if (c.moveToFirst()) c.getString(0) else null } ?: name
+            return out to "/sdcard/$rel/$kept"
+        }
+        val dir = java.io.File(android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS), "NewTermux/Videos")
+        if (!dir.isDirectory && !dir.mkdirs()) return null
+        val f = java.io.File(dir, name)
+        cr.openInputStream(src)?.use { input -> f.outputStream().use { input.copyTo(it, 1 shl 16) } } ?: return null
+        return android.net.Uri.fromFile(f) to "/sdcard/$rel/$name"
+    }
+}
 
 object ChatImages {
     private const val MAX_EDGE = 1568
@@ -225,11 +331,14 @@ class ChatSession(val id: String, val dir: File, private val app: Context) {
 
     // ------------------------------------------------------------------ input
 
-    fun send(text: String, images: List<ChatImage> = emptyList()) {
+    fun send(text: String, images: List<ChatImage> = emptyList(), videos: List<ChatVideo> = emptyList()) {
         val t = text.trim()
-        if (t.isEmpty() && images.isEmpty()) return
+        if (t.isEmpty() && images.isEmpty() && videos.isEmpty()) return
         val first = items.none { it is UserItem }
-        val item = UserItem("u${System.nanoTime()}", t, images.size, images.map { it.thumb })
+        // A video goes to Claude as a line with its path plus its still frames as images.
+        val full = (listOf(t) + videos.map { it.line() }).filter { it.isNotEmpty() }.joinToString("\n")
+        val sent = images + videos.flatMap { it.frames }
+        val item = UserItem("u${System.nanoTime()}", full, sent.size, images.map { it.thumb }, images.map { it.base64 }, videos)
         items.add(item)
         if (first && isDefaultName(name)) {
             titleFrom(t)?.let {
@@ -240,11 +349,11 @@ class ChatSession(val id: String, val dir: File, private val app: Context) {
         }
         if (!ChatNet.isOnline()) {
             item.queued = true
-            queue.add(Queued(item, images))
+            queue.add(Queued(item, sent))
             saveQueue()
             return
         }
-        deliver(item, images)
+        deliver(item, sent)
     }
 
     private fun isDefaultName(n: String) = n == "Claude" || Regex("Claude \\d+").matches(n)

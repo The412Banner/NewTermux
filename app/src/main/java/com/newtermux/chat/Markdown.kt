@@ -262,6 +262,8 @@ internal fun fitColumns(natural: List<Float>, room: Float): List<Float> {
 @Composable
 fun MarkdownText(text: String, colors: LookColors, modifier: Modifier = Modifier) {
     val blocks = remember(text) { parseBlocks(text) }
+    // Every picture of this reply, so the viewer can swipe between them.
+    val pictures = remember(blocks) { blocks.filterIsInstance<MdBlock.Image>().map { it.path } }
     val fg = c(colors.fg)
     Column(modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
         blocks.forEach { b ->
@@ -284,7 +286,7 @@ fun MarkdownText(text: String, colors: LookColors, modifier: Modifier = Modifier
                         .horizontalScroll(rememberScrollState()).padding(horizontal = 10.dp, vertical = 8.dp),
                 ) { Text(b.text, color = fg, fontFamily = Mono, fontSize = 12.5.sp, lineHeight = 18.sp, softWrap = false) }
                 MdBlock.Rule -> Box(Modifier.fillMaxWidth().padding(vertical = 4.dp).background(c(colors.line)).padding(top = 1.dp))
-                is MdBlock.Image -> ChatImageFromPath(b.path, b.alt, colors)
+                is MdBlock.Image -> ChatImageFromPath(b.path, b.alt, colors, pictures)
                 is MdBlock.Table -> TableView(b, colors)
             }
         }

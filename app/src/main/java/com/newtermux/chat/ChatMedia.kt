@@ -4,6 +4,22 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.Base64
 import android.util.LruCache
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateCentroid
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.ui.input.pointer.positionChanged
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -197,6 +213,15 @@ object ChatMedia {
 
     fun base64Bytes(data: String): ByteArray? = runCatching { Base64.decode(data, Base64.DEFAULT) }.getOrNull()
 
+    /** The picture in [bytes] at up to [maxEdge] px on its long edge, for zooming in the viewer. */
+    fun decodeBytes(bytes: ByteArray, maxEdge: Int): Bitmap? = runCatching {
+        val b = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, b)
+        if (b.outWidth <= 0) return null
+        val o = BitmapFactory.Options().apply { inSampleSize = sampled(b.outWidth, b.outHeight, maxEdge) }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, o)
+    }.getOrNull()
+
     fun loadBase64(data: String, maxEdge: Int): Bitmap? {
         val key = "b:${data.length}:${data.hashCode()}:$maxEdge"
         cache.get(key)?.let { return it }
@@ -211,9 +236,12 @@ object ChatMedia {
     }
 }
 
-/** A picture Claude put in a reply with ![alt](path). Tap to view full screen. */
+/**
+ * A picture Claude put in a reply with ![alt](path). Tap to view full screen; [gallery] = every picture of the same
+ * reply, so the viewer swipes between them.
+ */
 @Composable
-fun ChatImageFromPath(path: String, alt: String, colors: LookColors) {
+fun ChatImageFromPath(path: String, alt: String, colors: LookColors, gallery: List<String> = listOf(path)) {
     val bmp by produceState<ImageBitmap?>(null, path) {
         value = withContext(Dispatchers.IO) { ChatMedia.loadFile(path, 1600)?.asImageBitmap() }
     }
@@ -233,12 +261,18 @@ fun ChatImageFromPath(path: String, alt: String, colors: LookColors) {
             .aspectRatio(b.width.toFloat() / b.height.coerceAtLeast(1), matchHeightConstraintsFirst = true)
             .clip(RoundedCornerShape(12.dp)).clickable { full = true },
     )
-    if (full) FullScreenImage(b, bytes = { ChatMedia.fileBytes(path) }, nameHint = path) { full = false }
+    if (full) {
+        val pics = gallery.ifEmpty { listOf(path) }
+        FullScreenGallery(
+            pics.map { p -> ViewerPicture(if (p == path) b else null, { ChatMedia.fileBytes(p) }, p) },
+            start = pics.indexOf(path).coerceAtLeast(0),
+        ) { full = false }
+    }
 }
 
-/** Small preview of a base64 image (from a tool result). Tap to view full screen. */
+/** Small preview of a base64 image (from a tool result or a sent message). Tap to view; [gallery] = its siblings. */
 @Composable
-fun ChatImageThumb(base64: String, size: Dp = 96.dp) {
+fun ChatImageThumb(base64: String, size: Dp = 96.dp, gallery: List<String> = listOf(base64)) {
     val bmp by produceState<ImageBitmap?>(null, base64.length, base64.hashCode()) {
         value = withContext(Dispatchers.IO) { ChatMedia.loadBase64(base64, 1600)?.asImageBitmap() }
     }
@@ -248,71 +282,185 @@ fun ChatImageThumb(base64: String, size: Dp = 96.dp) {
         b, null, contentScale = ContentScale.Crop,
         modifier = Modifier.size(size).clip(RoundedCornerShape(10.dp)).clickable { full = true },
     )
-    if (full) FullScreenImage(b, bytes = { ChatMedia.base64Bytes(base64) }, nameHint = "image.png") { full = false }
+    if (full) {
+        val pics = gallery.ifEmpty { listOf(base64) }
+        FullScreenGallery(
+            pics.map { d -> ViewerPicture(if (d === base64 || d == base64) b else null, { ChatMedia.base64Bytes(d) }, "image.jpg") },
+            start = pics.indexOf(base64).coerceAtLeast(0),
+        ) { full = false }
+    }
 }
 
-/**
- * Full-screen viewer: tap the picture to close. Save puts the original into Pictures/NewTermux;
- * the button reads Saved while that copy is still in the folder.
- */
+/** One picture in the viewer: a preview to show at once (or null) and the original bytes (for zoom and Save). */
+class ViewerPicture(val preview: ImageBitmap?, private val bytes: (() -> ByteArray?)?, val nameHint: String) {
+    private var cached: ByteArray? = null
+    val canSave: Boolean get() = bytes != null
+
+    /** The original bytes, read once. Blocks: IO thread only. */
+    @Synchronized
+    fun data(): ByteArray? = cached ?: bytes?.invoke()?.also { cached = it }
+}
+
+/** The single-picture viewer (kept for callers with one picture). */
 @Composable
 fun FullScreenImage(
     bitmap: ImageBitmap,
     bytes: (() -> ByteArray?)? = null,
     nameHint: String = "image.png",
     onClose: () -> Unit,
-) {
+) = FullScreenGallery(listOf(ViewerPicture(bitmap, bytes, nameHint)), 0, onClose)
+
+/**
+ * Full-screen viewer for one or more pictures: swipe left/right between them (when not zoomed in), pinch or
+ * double-tap to zoom, drag to move a zoomed picture, tap (not zoomed) or the close button to leave. The full-size
+ * picture is decoded so a zoom stays sharp. Save puts the original into Pictures/NewTermux; it reads Saved while
+ * that copy is still in the folder.
+ */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@Composable
+fun FullScreenGallery(pictures: List<ViewerPicture>, start: Int, onClose: () -> Unit) {
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        val ctx = LocalContext.current
-        val scope = rememberCoroutineScope()
-        var saving by remember { mutableStateOf(false) }
-        var savedAt by remember { mutableStateOf<String?>(null) }
-        var data by remember { mutableStateOf<ByteArray?>(null) }
-        suspend fun load(): ByteArray? = data ?: withContext(Dispatchers.IO) { bytes?.invoke() }?.also { data = it }
-        if (bytes != null) LaunchedEffect(Unit) {
-            val d = load() ?: return@LaunchedEffect
-            savedAt = withContext(Dispatchers.IO) { ChatMedia.savedPlace(ctx, d) }
-        }
-        Box(
-            Modifier.fillMaxSize().background(Color.Black).clickable(onClick = onClose),
-            contentAlignment = Alignment.Center,
-        ) {
-            Image(bitmap, null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
-            if (bytes != null) {
-                val saved = savedAt != null
-                Row(
-                    Modifier.align(Alignment.TopEnd).padding(16.dp).clip(RoundedCornerShape(50))
-                        .background(if (saved) Color(0xCC1E5E3A) else Color(0xCC222222))
-                        .clickable(enabled = !saving) {
-                            val already = savedAt
-                            if (already != null) {
-                                android.widget.Toast.makeText(ctx, "Already in $already", android.widget.Toast.LENGTH_SHORT).show()
-                                return@clickable
-                            }
-                            saving = true
-                            scope.launch {
-                                val where = load()?.let { d ->
-                                    withContext(Dispatchers.IO) { ChatMedia.saveToPictures(ctx, d, nameHint) }
-                                }
-                                saving = false
-                                savedAt = where
-                                android.widget.Toast.makeText(
-                                    ctx, if (where != null) "Saved to $where" else "Could not save the image",
-                                    android.widget.Toast.LENGTH_SHORT,
-                                ).show()
-                            }
-                        }
-                        .padding(horizontal = 16.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(if (saved) Icons.Filled.Check else Icons.Filled.Download, null, tint = Color.White, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        when { saving -> "Saving…"; saved -> "Saved"; else -> "Save" },
-                        color = Color.White, fontSize = 15.sp,
-                    )
+        val pager = rememberPagerState(initialPage = start.coerceIn(0, (pictures.size - 1).coerceAtLeast(0))) { pictures.size }
+        var zoomed by remember { mutableStateOf(false) }
+        LaunchedEffect(pager.currentPage) { zoomed = false }
+        Box(Modifier.fillMaxSize().background(Color.Black)) {
+            HorizontalPager(state = pager, userScrollEnabled = !zoomed, beyondViewportPageCount = 1, modifier = Modifier.fillMaxSize()) { i ->
+                ZoomablePicture(pictures[i], onZoomed = { z -> if (i == pager.currentPage) zoomed = z }, onTap = onClose)
+            }
+            Box(
+                Modifier.align(Alignment.TopStart).padding(16.dp).size(40.dp).clip(RoundedCornerShape(50))
+                    .background(Color(0xCC222222)).clickable(onClick = onClose),
+                contentAlignment = Alignment.Center,
+            ) { Icon(Icons.Filled.Close, contentDescription = "Close", tint = Color.White, modifier = Modifier.size(20.dp)) }
+            val current = pictures.getOrNull(pager.currentPage)
+            if (current != null && current.canSave) {
+                androidx.compose.runtime.key(pager.currentPage) {
+                    SaveButton(current, Modifier.align(Alignment.TopEnd).padding(16.dp))
                 }
             }
+            if (pictures.size > 1) {
+                Text(
+                    "${pager.currentPage + 1} / ${pictures.size}", color = Color.White, fontSize = 14.sp,
+                    modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 24.dp).clip(RoundedCornerShape(50))
+                        .background(Color(0xCC222222)).padding(horizontal = 14.dp, vertical = 6.dp),
+                )
+            }
         }
+    }
+}
+
+/**
+ * One picture that zooms: two fingers (or one, once zoomed in) zoom and move it; a single finger at normal size is
+ * left to the gallery so it can swipe to the next picture.
+ */
+@Composable
+private fun ZoomablePicture(pic: ViewerPicture, onZoomed: (Boolean) -> Unit, onTap: () -> Unit) {
+    var hi by remember(pic) { mutableStateOf<ImageBitmap?>(null) }
+    LaunchedEffect(pic) {
+        hi = withContext(Dispatchers.IO) { pic.data()?.let { ChatMedia.decodeBytes(it, 3072)?.asImageBitmap() } }
+    }
+    var scale by remember { mutableFloatStateOf(1f) }
+    var offset by remember { mutableStateOf(Offset.Zero) }
+    var box by remember { mutableStateOf(IntSize.Zero) }
+    fun clamp(o: Offset, s: Float): Offset {
+        val mx = box.width * (s - 1f) / 2f
+        val my = box.height * (s - 1f) / 2f
+        return Offset(o.x.coerceIn(-mx, mx), o.y.coerceIn(-my, my))
+    }
+    fun set(s: Float, o: Offset) {
+        scale = s
+        offset = if (s <= 1.001f) Offset.Zero else clamp(o, s)
+        onZoomed(s > 1.01f)
+    }
+    Box(
+        Modifier.fillMaxSize()
+            .onSizeChanged { box = it }
+            .pointerInput(Unit) {
+                detectTapGestures(
+                    onDoubleTap = { p ->
+                        if (scale > 1.05f) set(1f, Offset.Zero)
+                        else {
+                            val s = 2.5f
+                            val center = Offset(box.width / 2f, box.height / 2f)
+                            set(s, (center - p) * (s - 1f))
+                        }
+                    },
+                    onTap = { if (scale <= 1.05f) onTap() },
+                )
+            }
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false)
+                    do {
+                        val event = awaitPointerEvent()
+                        val fingers = event.changes.count { it.pressed }
+                        if (fingers >= 2 || scale > 1.01f) {
+                            val zoom = event.calculateZoom()
+                            val pan = event.calculatePan()
+                            if (zoom != 1f || pan != Offset.Zero) {
+                                val centroid = event.calculateCentroid(useCurrent = false)
+                                val ns = (scale * zoom).coerceIn(1f, 6f)
+                                val center = Offset(box.width / 2f, box.height / 2f)
+                                // Keep the point under the fingers where it is while the zoom changes.
+                                set(ns, centroid - center - (centroid - center - offset) * (ns / scale) + pan)
+                                event.changes.forEach { if (it.positionChanged()) it.consume() }
+                            }
+                        }
+                    } while (event.changes.any { it.pressed })
+                }
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        val img = hi ?: pic.preview
+        if (img != null) {
+            Image(
+                img, null, contentScale = ContentScale.Fit,
+                modifier = Modifier.fillMaxSize().graphicsLayer {
+                    scaleX = scale; scaleY = scale; translationX = offset.x; translationY = offset.y
+                },
+            )
+        } else Text("Loading…", color = Color.White, fontSize = 14.sp)
+    }
+}
+
+@Composable
+private fun SaveButton(pic: ViewerPicture, modifier: Modifier) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var saving by remember { mutableStateOf(false) }
+    var savedAt by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(pic) {
+        savedAt = withContext(Dispatchers.IO) { pic.data()?.let { ChatMedia.savedPlace(ctx, it) } }
+    }
+    val saved = savedAt != null
+    Row(
+        modifier.clip(RoundedCornerShape(50))
+            .background(if (saved) Color(0xCC1E5E3A) else Color(0xCC222222))
+            .clickable(enabled = !saving) {
+                val already = savedAt
+                if (already != null) {
+                    android.widget.Toast.makeText(ctx, "Already in $already", android.widget.Toast.LENGTH_SHORT).show()
+                    return@clickable
+                }
+                saving = true
+                scope.launch {
+                    val where = withContext(Dispatchers.IO) { pic.data()?.let { ChatMedia.saveToPictures(ctx, it, pic.nameHint) } }
+                    saving = false
+                    savedAt = where
+                    android.widget.Toast.makeText(
+                        ctx, if (where != null) "Saved to $where" else "Could not save the image",
+                        android.widget.Toast.LENGTH_SHORT,
+                    ).show()
+                }
+            }
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(if (saved) Icons.Filled.Check else Icons.Filled.Download, null, tint = Color.White, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(6.dp))
+        Text(
+            when { saving -> "Saving…"; saved -> "Saved"; else -> "Save" },
+            color = Color.White, fontSize = 15.sp,
+        )
     }
 }

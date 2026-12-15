@@ -44,6 +44,7 @@ import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Checklist
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.Share
@@ -316,14 +317,23 @@ private fun UserBubble(item: UserItem, colors: LookColors, onCancel: () -> Unit)
                 .padding(horizontal = 13.dp, vertical = 9.dp),
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                if (item.thumbs.isNotEmpty()) {
+                if (item.thumbs.isNotEmpty() || item.videos.isNotEmpty()) {
+                    var open by remember { mutableStateOf(-1) }
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        item.thumbs.take(4).forEach { bmp ->
+                        item.thumbs.take(4).forEachIndexed { i, bmp ->
                             Image(
                                 bmp.asImageBitmap(), null, contentScale = ContentScale.Crop,
-                                modifier = Modifier.size(96.dp).clip(RoundedCornerShape(10.dp)),
+                                modifier = Modifier.size(96.dp).clip(RoundedCornerShape(10.dp))
+                                    .clickable(enabled = item.fullImages.isNotEmpty()) { open = i },
                             )
                         }
+                        item.videos.forEach { VideoTile(it, 96.dp) }
+                    }
+                    if (open >= 0 && item.fullImages.isNotEmpty()) {
+                        FullScreenGallery(
+                            item.fullImages.mapIndexed { i, d -> ViewerPicture(item.thumbs.getOrNull(i)?.asImageBitmap(), { ChatMedia.base64Bytes(d) }, "photo.jpg") },
+                            start = open,
+                        ) { open = -1 }
                     }
                 } else if (item.imageCount > 0) {
                     Text(
@@ -652,7 +662,7 @@ private fun ResultText(item: ToolItem, colors: LookColors, onlyErrors: Boolean =
     if (item.images.isNotEmpty()) {
         Spacer(Modifier.height(4.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            item.images.forEach { ChatImageThumb(it) }
+            item.images.forEach { ChatImageThumb(it, gallery = item.images) }
         }
     }
     val r = item.result ?: return
@@ -871,16 +881,26 @@ private fun Composer(chat: ChatSession, colors: LookColors, focusTick: Int, host
     val text = field.text
     fun setText(t: String) { field = TextFieldValue(t, TextRange(t.length)) }
     val attachments = remember(chat.id) { mutableStateListOf<ChatImage>() }
+    val videos = remember(chat.id) { mutableStateListOf<ChatVideo>() }
+    var adding by remember(chat.id) { mutableStateOf(0) }
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris ->
+    // Photos and videos: a video is copied to Download/NewTermux/Videos and sent as its path plus a few frames.
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(4)) { uris ->
         if (uris.isNullOrEmpty()) return@rememberLauncherForActivityResult
+        adding += uris.size
         scope.launch {
-            val loaded = withContext(Dispatchers.IO) { uris.take(4).mapNotNull { ChatImages.load(ctx, it) } }
-            attachments.addAll(loaded)
+            for (uri in uris.take(4)) {
+                val isVideo = ctx.contentResolver.getType(uri)?.startsWith("video/") == true
+                if (isVideo) withContext(Dispatchers.IO) { ChatVideos.load(ctx, uri) }?.let { videos.add(it) }
+                    ?: android.widget.Toast.makeText(ctx, "Could not add the video", android.widget.Toast.LENGTH_SHORT).show()
+                else withContext(Dispatchers.IO) { ChatImages.load(ctx, uri) }?.let { attachments.add(it) }
+                adding -= 1
+            }
+            adding = 0
         }
     }
-    val canSend = text.isNotBlank() || attachments.isNotEmpty()
+    val canSend = (text.isNotBlank() || attachments.isNotEmpty() || videos.isNotEmpty()) && adding == 0
     Column(Modifier.fillMaxWidth().background(c(colors.bg))) {
         Box(Modifier.fillMaxWidth().height(1.dp).background(c(colors.line)))
         Column(Modifier.padding(start = 10.dp, end = 10.dp, top = 8.dp, bottom = 10.dp)) {
@@ -897,11 +917,23 @@ private fun Composer(chat: ChatSession, colors: LookColors, focusTick: Int, host
                 }
                 if (agents > 0) Pill("$agents agent" + if (agents > 1) "s" else "", colors, icon = Icons.Filled.Group)
             }
-            if (attachments.isNotEmpty()) {
+            if (attachments.isNotEmpty() || videos.isNotEmpty() || adding > 0) {
                 Row(
                     Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(bottom = 8.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    videos.toList().forEach { v ->
+                        Box {
+                            VideoTile(v, 64.dp)
+                            Box(
+                                Modifier.align(Alignment.TopEnd).padding(3.dp).size(20.dp).clip(RoundedCornerShape(50))
+                                    .background(Color.Black.copy(alpha = 0.6f)).clickable { videos.remove(v) },
+                                contentAlignment = Alignment.Center,
+                            ) { Icon(Icons.Filled.Close, null, tint = Color.White, modifier = Modifier.size(13.dp)) }
+                        }
+                    }
+                    if (adding > 0) Text("Adding…", color = c(colors.dim), fontSize = 13.sp)
                     attachments.toList().forEach { img ->
                         Box {
                             Image(
@@ -924,7 +956,7 @@ private fun Composer(chat: ChatSession, colors: LookColors, focusTick: Int, host
                 verticalAlignment = Alignment.Bottom,
             ) {
                 IconCircle(Icons.Filled.AddPhotoAlternate, bg = Color.Transparent, fg = c(colors.dim)) {
-                    picker.launch("image/*")
+                    picker.launch(androidx.activity.result.PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
                 }
                 Box(
                     Modifier.size(36.dp).clip(RoundedCornerShape(50)).clickable {
@@ -951,9 +983,10 @@ private fun Composer(chat: ChatSession, colors: LookColors, focusTick: Int, host
                     fg = if (!canSend) c(colors.dim) else c(colors.onAccent),
                 ) {
                     if (canSend) {
-                        chat.send(text, attachments.toList())
+                        chat.send(text, attachments.toList(), videos.toList())
                         setText("")
                         attachments.clear()
+                        videos.clear()
                     }
                 }
             }
@@ -1155,3 +1188,28 @@ fun NewChatDialog(defaultDir: String, onDismiss: () -> Unit, onStart: (String, S
 
 @Suppress("unused")
 private val keepImports = listOf(Icons.Filled.Add)
+
+/** A video in the chat: its first frame with a play mark and the length; a tap plays it in the phone's video player. */
+@Composable
+private fun VideoTile(v: ChatVideo, size: androidx.compose.ui.unit.Dp) {
+    val ctx = LocalContext.current
+    Box(
+        Modifier.size(size).clip(RoundedCornerShape(10.dp)).clickable {
+            val view = android.content.Intent(android.content.Intent.ACTION_VIEW).setDataAndType(v.uri, "video/*")
+                .addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+            runCatching { ctx.startActivity(view) }
+                .onFailure { android.widget.Toast.makeText(ctx, "No app to play the video", android.widget.Toast.LENGTH_SHORT).show() }
+        },
+        contentAlignment = Alignment.Center,
+    ) {
+        Image(v.thumb.asImageBitmap(), null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+        Box(Modifier.size(size / 3).clip(RoundedCornerShape(50)).background(Color.Black.copy(alpha = 0.55f)), contentAlignment = Alignment.Center) {
+            Icon(Icons.Filled.PlayArrow, contentDescription = "Play video", tint = Color.White, modifier = Modifier.size(size / 5))
+        }
+        Text(
+            v.lengthText(), color = Color.White, fontSize = 11.sp,
+            modifier = Modifier.align(Alignment.BottomEnd).padding(4.dp).clip(RoundedCornerShape(4.dp))
+                .background(Color.Black.copy(alpha = 0.6f)).padding(horizontal = 4.dp, vertical = 1.dp),
+        )
+    }
+}
