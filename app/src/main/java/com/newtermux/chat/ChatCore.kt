@@ -75,6 +75,58 @@ class ChatVideo(
     fun lengthText(): String { val sec = durationMs / 1000; return "%d:%02d".format(sec / 60, sec % 60) }
 }
 
+/**
+ * The account's usage limits as Claude reports them: a `rate_limit_event` arrives with replies (weekly window, and
+ * any other window Claude names). Shared by every chat; the newest report wins (old chats replay older ones).
+ */
+object ChatUsage {
+    class Window(val name: String, val used: Float, val resetsAt: Long, val status: String)
+    class Info(
+        val windows: List<Window>,
+        val status: String,
+        val overageEnabled: Boolean,
+        val usingOverage: Boolean,
+        val overageOffReason: String,
+        /** When Claude wrote the report (ISO time), "" when not given. */
+        val at: String,
+    )
+
+    var info by mutableStateOf<Info?>(null)
+        private set
+
+    @Synchronized
+    fun update(o: JSONObject) {
+        val r = o.optJSONObject("rate_limit_info") ?: return
+        val at = o.optString("written_at")
+        val cur = info
+        if (cur != null && at.isNotEmpty() && cur.at.isNotEmpty() && at < cur.at) return
+        val wins = ArrayList<Window>()
+        r.optJSONObject("unifiedWindows")?.let { u ->
+            u.keys().forEach { k ->
+                u.optJSONObject(k)?.let { w -> wins += Window(k, w.optDouble("utilization", 0.0).toFloat(), w.optLong("resetsAt", 0L), w.optString("status")) }
+            }
+        }
+        if (wins.isEmpty() && r.has("utilization")) {
+            wins += Window(r.optString("rateLimitType", "limit"), r.optDouble("utilization", 0.0).toFloat(), r.optLong("resetsAt", 0L), r.optString("status"))
+        }
+        if (wins.isEmpty()) return
+        val order = listOf("five_hour", "seven_day")
+        info = Info(
+            wins.sortedBy { order.indexOf(it.name).let { i -> if (i < 0) 99 else i } },
+            r.optString("status"), r.optBoolean("overageEnabled"), r.optBoolean("isUsingOverage"),
+            r.optString("overageDisabledReason"), at,
+        )
+    }
+
+    fun label(name: String): String = when (name) {
+        "seven_day" -> "Week"
+        "five_hour" -> "5 h"
+        "seven_day_opus" -> "Week (Opus)"
+        "seven_day_sonnet" -> "Week (Sonnet)"
+        else -> name.replace('_', ' ')
+    }
+}
+
 object ChatVideos {
     private const val FRAME_EDGE = 1024
 
@@ -715,6 +767,7 @@ class ChatSession(val id: String, val dir: File, private val app: Context) {
     private fun handle(o: JSONObject, live: Boolean) {
         lastActivity = System.currentTimeMillis()
         when (o.optString("type")) {
+            "rate_limit_event" -> ChatUsage.update(o)
             "nt_start" -> {
                 currentGen = o.optInt("gen", currentGen + 1)
                 running = true

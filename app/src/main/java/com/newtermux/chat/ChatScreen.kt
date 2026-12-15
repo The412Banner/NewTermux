@@ -164,6 +164,7 @@ fun ChatScreen(chat: ChatSession, colors: LookColors, host: ModernHost) {
                         ModelChip(chat, colors, compact = true)
                         EffortChip(chat, colors, compact = true)
                         ContextChip(chat, colors, compact = true)
+                        UsageChip(colors, compact = true)
                         ModeChip(chat, colors, compact = true)
                     }
                 } else {
@@ -914,6 +915,7 @@ private fun Composer(chat: ChatSession, colors: LookColors, focusTick: Int, host
                     ModelChip(chat, colors)
                     EffortChip(chat, colors)
                     ContextChip(chat, colors)
+                    UsageChip(colors)
                 }
                 if (agents > 0) Pill("$agents agent" + if (agents > 1) "s" else "", colors, icon = Icons.Filled.Group)
             }
@@ -1139,6 +1141,98 @@ private fun ContextChip(chat: ChatSession, colors: LookColors, compact: Boolean 
             },
             confirmButton = { TextButton(onClick = { open = false; chat.compact() }) { Text("Compact now") } },
             dismissButton = { TextButton(onClick = { open = false }) { Text("Close") } },
+        )
+    }
+}
+
+/**
+ * The account's usage as a live pill: a ring and the percentage of the window nearest its limit (the week, as
+ * Claude reports it with each reply). A tap shows every window with its reset time (in the phone's time zone),
+ * whether extra usage is on, and when Claude last reported it.
+ */
+@Composable
+private fun UsageChip(colors: LookColors, compact: Boolean = false) {
+    val info = ChatUsage.info ?: return
+    val top = info.windows.maxByOrNull { it.used } ?: return
+    val pct = (top.used * 100).toInt().coerceIn(0, 100)
+    var open by remember { mutableStateOf(false) }
+    fun tintOf(p: Int): Color? = when {
+        p >= 90 -> c(colors.red)
+        p >= 75 -> Color(LookColors.CLAUDE_ORANGE)
+        else -> null
+    }
+    val tint = tintOf(pct)
+    val label = "${ChatUsage.label(top.name)} $pct %"
+    if (compact) ChatChip(label, colors, true, tint = tint, onClick = { open = true })
+    else {
+        val fg = tint ?: c(colors.dim)
+        Row(
+            Modifier.clip(RoundedCornerShape(50)).background(if (tint != null) tint.copy(alpha = 0.14f) else c(colors.panel2))
+                .clickable { open = true }.padding(horizontal = 10.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            CircularProgressIndicator(
+                progress = { top.used.coerceIn(0f, 1f) }, modifier = Modifier.size(12.dp),
+                color = fg, trackColor = fg.copy(alpha = 0.25f), strokeWidth = 2.dp,
+            )
+            Text(label, color = fg, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+        }
+    }
+    if (open) {
+        val zone = java.util.TimeZone.getDefault()
+        val whenFmt = remember { java.text.SimpleDateFormat("EEE, MMM d 'at' h:mm a z", java.util.Locale.getDefault()).apply { timeZone = zone } }
+        val timeFmt = remember { java.text.SimpleDateFormat("h:mm a", java.util.Locale.getDefault()).apply { timeZone = zone } }
+        fun inTime(sec: Long): String {
+            val left = sec * 1000 - System.currentTimeMillis()
+            if (left <= 0) return "now"
+            val h = left / 3_600_000
+            return if (h >= 24) "in ${h / 24} d ${h % 24} h" else "in $h h ${left / 60_000 % 60} min"
+        }
+        AlertDialog(
+            onDismissRequest = { open = false },
+            title = { Text("Usage") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    info.windows.forEach { w ->
+                        val p = (w.used * 100).toInt().coerceIn(0, 100)
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Row(Modifier.fillMaxWidth()) {
+                                Text(ChatUsage.label(w.name) + " limit", fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                                Text("$p % used", fontFamily = Mono, color = tintOf(p) ?: c(colors.fg))
+                            }
+                            Box(Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(50)).background(c(colors.panel2))) {
+                                Box(
+                                    Modifier.fillMaxWidth(w.used.coerceIn(0f, 1f)).height(8.dp)
+                                        .clip(RoundedCornerShape(50)).background(tintOf(p) ?: c(colors.accent)),
+                                )
+                            }
+                            if (w.resetsAt > 0) Text(
+                                "Resets ${whenFmt.format(java.util.Date(w.resetsAt * 1000))} (${inTime(w.resetsAt)})",
+                                fontSize = 13.sp, color = c(colors.dim),
+                            )
+                            when (w.status) {
+                                "allowed_warning" -> Text("Getting close to the limit", fontSize = 13.sp, color = Color(LookColors.CLAUDE_ORANGE))
+                                "rejected" -> Text("Limit reached: Claude waits for the reset", fontSize = 13.sp, color = c(colors.red))
+                            }
+                        }
+                    }
+                    Text(
+                        when {
+                            info.usingOverage -> "Extra usage: in use"
+                            info.overageEnabled -> "Extra usage: on"
+                            else -> "Extra usage: off" + if (info.overageOffReason == "org_level_disabled") " (turned off for the account)" else ""
+                        },
+                        fontSize = 13.sp, color = c(colors.dim),
+                    )
+                    val at = runCatching {
+                        java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", java.util.Locale.US)
+                            .apply { timeZone = java.util.TimeZone.getTimeZone("UTC") }.parse(info.at.take(19))?.time
+                    }.getOrNull()
+                    if (at != null) Text("Updated ${timeFmt.format(java.util.Date(at))}, with Claude's last reply", fontSize = 12.sp, color = c(colors.dim))
+                }
+            },
+            confirmButton = { TextButton(onClick = { open = false }) { Text("Close") } },
         )
     }
 }
