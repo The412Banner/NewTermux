@@ -12,7 +12,6 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.horizontalScroll
@@ -48,7 +47,6 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.Share
-import androidx.compose.material.icons.filled.TextFields
 import androidx.compose.material.icons.filled.DataUsage
 import androidx.compose.material.icons.filled.Psychology
 import androidx.compose.material.icons.filled.Schedule
@@ -97,8 +95,6 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalClipboardManager
-import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -364,69 +360,45 @@ private fun AssistantText(item: TextItem, colors: LookColors, chat: ChatSession)
     Row(Modifier.fillMaxWidth()) {
         ChatAvatar(chat, 28.dp, colors)
         Spacer(Modifier.width(10.dp))
-        MessageActions(item.text, colors, Modifier.weight(1f)) { MarkdownText(item.text, colors) }
+        MessageActions(item.text, colors, Modifier.weight(1f), actions = true) { MarkdownText(item.text, colors) }
     }
 }
 
-/** Long-press a message: Copy, Share or Select text. */
-@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+/**
+ * A message whose text selects in place: a long-press starts Android's own selection (handles, then Copy / Share /
+ * Select all in the bar). With [actions], a small Copy and Share under it take the whole message in one tap.
+ */
 @Composable
-private fun MessageActions(text: String, colors: LookColors, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
-    var menu by remember { mutableStateOf(false) }
-    var select by remember { mutableStateOf(false) }
+private fun MessageActions(text: String, colors: LookColors, modifier: Modifier = Modifier, actions: Boolean = false, content: @Composable () -> Unit) {
     val ctx = LocalContext.current
     val clipboard = LocalClipboardManager.current
-    val haptic = LocalHapticFeedback.current
-    Box(
-        modifier.combinedClickable(
-            interactionSource = remember { MutableInteractionSource() },
-            indication = null,
-            onClick = {},
-            onLongClick = {
-                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                menu = true
-            },
-        ),
-    ) {
-        content()
-        NtMenu(menu, { menu = false }, c(colors.dim)) {
-            DropdownMenuItem(
-                text = { Text("Copy") }, leadingIcon = { Icon(Icons.Filled.ContentCopy, null) },
-                onClick = {
-                    menu = false
+    Column(modifier) {
+        SelectionContainer { content() }
+        if (actions) {
+            Row(Modifier.padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                MessageIcon(Icons.Filled.ContentCopy, "Copy", colors) {
                     clipboard.setText(AnnotatedString(text))
                     android.widget.Toast.makeText(ctx, "Copied", android.widget.Toast.LENGTH_SHORT).show()
-                },
-            )
-            MenuDivider(c(colors.dim))
-            DropdownMenuItem(
-                text = { Text("Share") }, leadingIcon = { Icon(Icons.Filled.Share, null) },
-                onClick = {
-                    menu = false
+                }
+                MessageIcon(Icons.Filled.Share, "Share", colors) {
                     val send = android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain")
                         .putExtra(android.content.Intent.EXTRA_TEXT, text)
                     runCatching {
                         ctx.startActivity(android.content.Intent.createChooser(send, null).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
                     }
-                },
-            )
-            MenuDivider(c(colors.dim))
-            DropdownMenuItem(
-                text = { Text("Select text") }, leadingIcon = { Icon(Icons.Filled.TextFields, null) },
-                onClick = { menu = false; select = true },
-            )
+                }
+            }
         }
     }
-    if (select) {
-        AlertDialog(
-            onDismissRequest = { select = false },
-            text = {
-                Box(Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState())) {
-                    SelectionContainer { Text(text, fontSize = 14.sp, lineHeight = 20.sp) }
-                }
-            },
-            confirmButton = { TextButton(onClick = { select = false }) { Text("Close") } },
-        )
+}
+
+@Composable
+private fun MessageIcon(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, colors: LookColors, onClick: () -> Unit) {
+    Box(
+        Modifier.size(32.dp).clip(RoundedCornerShape(8.dp)).clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(icon, contentDescription = label, tint = c(colors.dim), modifier = Modifier.size(16.dp))
     }
 }
 
