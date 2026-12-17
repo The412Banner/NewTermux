@@ -24,8 +24,12 @@ import javax.crypto.spec.GCMParameterSpec
 /** Which AI runs a chat. */
 enum class AiProvider(val key: String, val label: String) {
     CLAUDE("claude", "Claude Subscription"),
+    CLAUDE_GATEWAY("claude_gateway", "Claude Code via FreeLLMAPI"),
     FREELLM_AUTO("freellm_auto", "FreeLLMAPI Auto"),
     FREELLM_MODEL("freellm_model", "FreeLLMAPI Model Selection");
+
+    /** True when the chat runs through the Claude Code runner (with its tools), not plain chat. */
+    val runner: Boolean get() = this == CLAUDE || this == CLAUDE_GATEWAY
 
     companion object {
         fun from(key: String?): AiProvider = entries.firstOrNull { it.key == key } ?: CLAUDE
@@ -46,9 +50,9 @@ object ChatProviders {
     const val KEY_FREELLM_KEY = "freellm_key_enc"
     const val KEY_FREELLM_MODEL = "freellm_model"
     const val KEY_FREELLM_AUTO = "freellm_auto_route"
-    const val KEY_FREELLM_CLAUDE_CODE = "freellm_claude_code"
 
-    const val DEFAULT_URL = "http://127.0.0.1:8080"
+    /** FreeLLMAPI server default (npm/Docker/Termux install). The desktop app uses 31415. */
+    const val DEFAULT_URL = "http://127.0.0.1:3001"
     val AUTO_ROUTES = listOf("auto", "auto:smart", "auto:fast", "auto:reliable", "auto:balanced", "auto:codin")
 
     var models by mutableStateOf<List<FreeLlmModel>>(emptyList())
@@ -66,7 +70,9 @@ object ChatProviders {
     fun provider(ctx: Context): AiProvider = AiProvider.from(LookSettings.prefs(ctx).getString(KEY_PROVIDER, AiProvider.CLAUDE.key))
     fun setProvider(ctx: Context, p: AiProvider) = LookSettings.prefs(ctx).edit().putString(KEY_PROVIDER, p.key).apply()
 
-    fun baseUrl(ctx: Context): String = (LookSettings.prefs(ctx).getString(KEY_FREELLM_URL, DEFAULT_URL) ?: DEFAULT_URL).trim().trimEnd('/').ifEmpty { DEFAULT_URL }
+    /** Gateway origin without a trailing /v1 (Claude Code and our calls add the path themselves). */
+    fun baseUrl(ctx: Context): String = (LookSettings.prefs(ctx).getString(KEY_FREELLM_URL, DEFAULT_URL) ?: DEFAULT_URL)
+        .trim().trimEnd('/').removeSuffix("/v1").trimEnd('/').ifEmpty { DEFAULT_URL }
     fun setBaseUrl(ctx: Context, v: String) = LookSettings.prefs(ctx).edit().putString(KEY_FREELLM_URL, v.trim().trimEnd('/')).apply()
 
     fun model(ctx: Context): String = LookSettings.prefs(ctx).getString(KEY_FREELLM_MODEL, "") ?: ""
@@ -74,9 +80,6 @@ object ChatProviders {
 
     fun autoRoute(ctx: Context): String = (LookSettings.prefs(ctx).getString(KEY_FREELLM_AUTO, "auto") ?: "auto").ifBlank { "auto" }
     fun setAutoRoute(ctx: Context, v: String) = LookSettings.prefs(ctx).edit().putString(KEY_FREELLM_AUTO, v).apply()
-
-    fun claudeCodeMode(ctx: Context): Boolean = LookSettings.prefs(ctx).getBoolean(KEY_FREELLM_CLAUDE_CODE, false)
-    fun setClaudeCodeMode(ctx: Context, v: Boolean) = LookSettings.prefs(ctx).edit().putBoolean(KEY_FREELLM_CLAUDE_CODE, v).apply()
 
     fun hasKey(ctx: Context): Boolean = !LookSettings.prefs(ctx).getString(KEY_FREELLM_KEY, "").isNullOrBlank()
     fun clearKey(ctx: Context) = LookSettings.prefs(ctx).edit().remove(KEY_FREELLM_KEY).apply()
@@ -93,7 +96,7 @@ object ChatProviders {
     }
 
     fun effectiveModel(ctx: Context, provider: AiProvider, sessionModel: String): String = when (provider) {
-        AiProvider.CLAUDE -> ""
+        AiProvider.CLAUDE, AiProvider.CLAUDE_GATEWAY -> ""
         AiProvider.FREELLM_AUTO -> autoRoute(ctx)
         AiProvider.FREELLM_MODEL -> sessionModel.ifBlank { model(ctx) }.ifBlank { autoRoute(ctx) }
     }
@@ -299,6 +302,19 @@ object ChatProviders {
         return gen.generateKey()
     }
 
+    private fun q(s: String) = "'" + s.replace("'", "'\\''") + "'"
+
+    /**
+     * Shell prefix that points Claude Code at the FreeLLMAPI gateway (its Anthropic Messages API).
+     * Claude Code keeps its tools and the chat's history (--resume); only the model behind it changes.
+     */
+    fun gatewayEnvPrefix(ctx: Context): String {
+        val token = apiKey(ctx).ifBlank { "freellmapi" }
+        return "env -u ANTHROPIC_API_KEY ANTHROPIC_BASE_URL=" + q(baseUrl(ctx)) +
+            " ANTHROPIC_AUTH_TOKEN=" + q(token) +
+            " CLAUDE_CODE_AUTO_MODE_SERVER=0 CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 "
+    }
+
     /** True when Claude's result clearly means a subscription/rate/usage limit. */
     fun isClaudeLimitMessage(msg: String): Boolean {
         val m = msg.lowercase()
@@ -311,6 +327,7 @@ object ChatProviders {
     fun notReadyReason(ctx: Context, provider: AiProvider): String? {
         if (provider == AiProvider.CLAUDE) return "No fallback provider selected"
         if (baseUrl(ctx).isBlank()) return "FreeLLMAPI URL is not set"
+        if (provider == AiProvider.CLAUDE_GATEWAY) return null
         val model = effectiveModel(ctx, provider, if (provider == AiProvider.FREELLM_AUTO) "" else model(ctx))
         if (model.isBlank()) return "No FreeLLMAPI model selected"
         return null

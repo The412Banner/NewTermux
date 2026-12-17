@@ -223,7 +223,8 @@ private fun AiProviderSection() {
     )
 
     val providerOptions = listOf(
-        com.newtermux.chat.AiProvider.CLAUDE.key to "Claude Subscription",
+        com.newtermux.chat.AiProvider.CLAUDE.key to "None",
+        com.newtermux.chat.AiProvider.CLAUDE_GATEWAY.key to "Claude Code via FreeLLMAPI",
         com.newtermux.chat.AiProvider.FREELLM_AUTO.key to "FreeLLMAPI Auto",
         com.newtermux.chat.AiProvider.FREELLM_MODEL.key to "FreeLLMAPI Model Selection",
     )
@@ -298,7 +299,4 @@ private fun AiProviderSection() {
         Text("Models: ${loaded.size}. Unavailable models are marked.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp))
     }
 
-    SwitchLine("Claude Code FreeLLMAPI mode (advanced)", "Use only if your FreeLLMAPI supports the Anthropic-compatible endpoint.", com.newtermux.chat.ChatProviders.claudeCodeMode(ctx)) {
-        com.newtermux.chat.ChatProviders.setClaudeCodeMode(ctx, it)
-    }
 }

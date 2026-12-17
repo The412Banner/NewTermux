@@ -251,7 +251,7 @@ class ChatSession(val id: String, val dir: File, private val app: Context) {
             saveQueue()
             return
         }
-        if (provider != AiProvider.CLAUDE) {
+        if (!provider.runner) {
             if (images.isNotEmpty()) {
                 items.add(NoteItem("n${counter++}", "Pictures are only supported in Claude mode. Switch back to Claude to send images.", true))
                 item.pending = false
@@ -328,7 +328,7 @@ class ChatSession(val id: String, val dir: File, private val app: Context) {
         saveQueue()
         list.forEach {
             it.item.queued = false
-            if (provider != AiProvider.CLAUDE) deliverFreeLlm(it.item, it.item.text) else deliver(it.item, it.images)
+            if (!provider.runner) deliverFreeLlm(it.item, it.item.text) else deliver(it.item, it.images)
         }
     }
 
@@ -388,16 +388,25 @@ class ChatSession(val id: String, val dir: File, private val app: Context) {
      * resend the last user message there. Returns true if the switch happened.
      */
     private fun tryAutoSwitchToFreeLlm(limitMsg: String): Boolean {
+        // Only a chat on the Claude subscription switches; the caller shows the message otherwise.
+        if (provider != AiProvider.CLAUDE) return false
         val fallback = ChatProviders.provider(app)
         val reason = ChatProviders.notReadyReason(app, fallback)
         if (fallback == AiProvider.CLAUDE || reason != null) {
             val why = reason ?: "No fallback provider selected"
-            items.add(NoteItem("n${counter++}", "Claude hit a limit. $why.\n\n$limitMsg", true))
+            items.add(NoteItem("n${counter++}", "Claude hit a limit. $why.", true))
             return false
         }
         val last = pendingUsers.removeLastOrNull() ?: items.lastOrNull { it is UserItem } as? UserItem
         last?.pending = false
         val text = last?.text?.trim().orEmpty()
+        if (fallback == AiProvider.CLAUDE_GATEWAY) {
+            switchRunnerTo(AiProvider.CLAUDE_GATEWAY)
+            items.add(NoteItem("n${counter++}", "Claude hit a limit. Continuing this chat on FreeLLMAPI.", false))
+            if (last != null && text.isNotEmpty()) restartAndResend(last)
+            else items.add(NoteItem("n${counter++}", "Type your message again to continue on FreeLLMAPI.", false))
+            return true
+        }
         provider = fallback
         if (provider == AiProvider.FREELLM_MODEL && freeModel.isBlank()) freeModel = ChatProviders.model(app)
         saveMeta()
@@ -411,6 +420,32 @@ class ChatSession(val id: String, val dir: File, private val app: Context) {
             items.add(NoteItem("n${counter++}", "No message to resend. Type your message again to continue on $target.", false))
         }
         return true
+    }
+
+    /**
+     * Moves this chat between Claude (subscription) and Claude Code via FreeLLMAPI. Both use the
+     * runner with --resume, so history and tools stay; the runner restarts with the new settings.
+     */
+    fun switchRunnerTo(p: AiProvider) {
+        if (!p.runner || p == provider) { provider = p; saveMeta(); return }
+        val wasRunner = provider.runner
+        provider = p
+        saveMeta()
+        if (wasRunner) stopClaude()
+    }
+
+    /** Waits for the old runner to end, then sends [item] again on the restarted runner. */
+    private fun restartAndResend(item: UserItem) {
+        busy = true
+        io.execute {
+            val pid = runnerPid()
+            if (pid > 0) runCatching { android.os.Process.sendSignal(pid, 15) }
+            ChatRunner.killTmuxSession(app, this)
+            val until = System.currentTimeMillis() + 8000
+            while (isRunnerAlive() && System.currentTimeMillis() < until) Thread.sleep(200)
+            runnerStartedAt = 0L
+            main.post { deliver(item, emptyList()) }
+        }
     }
 
     private fun buildFreeLlmMessages(latest: String): List<Pair<String, String>> {
@@ -1120,7 +1155,7 @@ printf '{"type":"nt_exit","code":%s}\n' "${'$'}RC" >> out.jsonl
     private fun q(s: String) = "'" + s.replace("'", "'\\''") + "'"
 
     /** Full shell line that starts Claude Code in data mode in the chat's folder. */
-    fun buildCommand(base: String, cwd: String, mode: String, resume: String?, model: String = "", effort: String = ""): String {
+    fun buildCommand(base: String, cwd: String, mode: String, resume: String?, model: String = "", effort: String = "", envPrefix: String = ""): String {
         val flags = buildString {
             append("-p --input-format stream-json --output-format stream-json --verbose")
             if (model.isNotEmpty()) append(" --model ").append(q(model))
@@ -1134,9 +1169,9 @@ printf '{"type":"nt_exit","code":%s}\n' "${'$'}RC" >> out.jsonl
             val i = base.indexOf(" -- ")
             val pre = base.substring(0, i)
             val inner = base.substring(i + 4)
-            "exec $pre -- sh -c 'cd \"\$0\" 2>/dev/null; exec \"\$@\"' ${q(cwd)} $inner $flags"
+            "exec $pre -- sh -c 'cd \"\$0\" 2>/dev/null; exec \"\$@\"' ${q(cwd)} $envPrefix$inner $flags"
         } else {
-            "cd ${q(cwd)} 2>/dev/null; exec $base $flags"
+            "cd ${q(cwd)} 2>/dev/null; exec $envPrefix$base $flags"
         }
     }
 
@@ -1178,7 +1213,8 @@ printf '{"type":"nt_exit","code":%s}\n' "${'$'}RC" >> out.jsonl
         val dir = chat.dir
         File(dir, "runner.sh").writeText(RUNNER)
         val base = LookSettings.claudeCommand(ctx)
-        File(dir, "claude-cmd.sh").writeText(buildCommand(base, chat.cwd, chat.mode, chat.claudeArgsResume(), chat.modelChoice, chat.effortChoice) + "\n")
+        val envPrefix = if (chat.provider == AiProvider.CLAUDE_GATEWAY) ChatProviders.gatewayEnvPrefix(ctx) else ""
+        File(dir, "claude-cmd.sh").writeText(buildCommand(base, chat.cwd, chat.mode, chat.claudeArgsResume(), chat.modelChoice, chat.effortChoice, envPrefix) + "\n")
         val sh = "$prefix/bin/sh"
         if (protectedTmux(ctx)) {
             val cmd = "$sh ${dir.path}/runner.sh ${dir.path} $offset"

@@ -153,6 +153,7 @@ fun ChatScreen(chat: ChatSession, colors: LookColors, host: ModernHost) {
     val ctx = LocalContext.current
     val providerLabel = when (chat.provider) {
         AiProvider.CLAUDE -> "Claude"
+        AiProvider.CLAUDE_GATEWAY -> "Claude Code · FreeLLMAPI"
         AiProvider.FREELLM_AUTO -> "FreeLLM: " + ChatProviders.autoRoute(ctx)
         AiProvider.FREELLM_MODEL -> "FreeLLM: " + chat.freeModel.ifBlank { ChatProviders.model(ctx).ifBlank { "pick model" } }
     }
@@ -244,7 +245,7 @@ fun ChatScreen(chat: ChatSession, colors: LookColors, host: ModernHost) {
                     Column(Modifier.fillMaxWidth().padding(top = 48.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         ChatAvatar(chat, 44.dp, colors)
                         Spacer(Modifier.height(12.dp))
-                        Text(if (chat.provider == AiProvider.CLAUDE) "Message Claude to start" else "Message " + chat.provider.label + " to start", color = c(colors.dim), fontSize = 14.sp)
+                        Text(if (chat.provider.runner) "Message Claude to start" else "Message " + chat.provider.label + " to start", color = c(colors.dim), fontSize = 14.sp)
                     }
                 }
             }
@@ -319,7 +320,7 @@ fun ChatScreen(chat: ChatSession, colors: LookColors, host: ModernHost) {
             chat = chat,
             onDismiss = { pickProvider = false },
             onPick = { provider, freeModel ->
-                chat.provider = provider
+                chat.switchRunnerTo(provider)
                 chat.freeModel = freeModel
                 chat.saveMeta()
                 pickProvider = false
@@ -340,7 +341,7 @@ private fun ProviderPickerDialog(chat: ChatSession, onDismiss: () -> Unit, onPic
         title = { Text("Provider and model") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
-                listOf(AiProvider.CLAUDE, AiProvider.FREELLM_AUTO, AiProvider.FREELLM_MODEL).forEach { p ->
+                listOf(AiProvider.CLAUDE, AiProvider.CLAUDE_GATEWAY, AiProvider.FREELLM_AUTO, AiProvider.FREELLM_MODEL).forEach { p ->
                     Row(
                         Modifier.fillMaxWidth().clickable { provider = p }.padding(vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -354,6 +355,7 @@ private fun ProviderPickerDialog(chat: ChatSession, onDismiss: () -> Unit, onPic
                             Text(p.label, fontSize = 14.sp)
                             val hint = when (p) {
                                 AiProvider.CLAUDE -> "Uses your Claude subscription"
+                                AiProvider.CLAUDE_GATEWAY -> "Same chat and tools, free models"
                                 AiProvider.FREELLM_AUTO -> "Route: " + ChatProviders.autoRoute(ctx)
                                 AiProvider.FREELLM_MODEL -> "Pick a model below"
                             }
@@ -1075,7 +1077,7 @@ private fun Composer(chat: ChatSession, colors: LookColors, focusTick: Int, host
                 Box(Modifier.weight(1f).padding(horizontal = 6.dp, vertical = 9.dp)) {
                     if (text.isEmpty()) Text(
                         if (!ChatNet.online) "Offline · sends when back online"
-                        else if (chat.provider == AiProvider.CLAUDE) "Message Claude…"
+                        else if (chat.provider.runner) "Message Claude…"
                         else "Message " + chat.provider.label + "…",
                         color = c(colors.dim), fontSize = 14.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis
                     )
@@ -1139,7 +1141,7 @@ private fun ChatChip(
 
 @Composable
 private fun ModeChip(chat: ChatSession, colors: LookColors, compact: Boolean = false) {
-    if (chat.provider != AiProvider.CLAUDE) return
+    if (!chat.provider.runner) return
     var open by remember { mutableStateOf(false) }
     Box {
         val label = LookSettings.CHAT_MODES.firstOrNull { it.first == chat.mode }?.second ?: chat.mode
@@ -1166,7 +1168,7 @@ private fun ModelChip(chat: ChatSession, colors: LookColors, compact: Boolean = 
     val ctx = LocalContext.current
     var open by remember { mutableStateOf(false) }
     var more by remember { mutableStateOf(false) }
-    val label = if (chat.provider != AiProvider.CLAUDE) {
+    val label = if (!chat.provider.runner) {
         when (chat.provider) {
             AiProvider.FREELLM_AUTO -> "Route: " + ChatProviders.autoRoute(ctx)
             AiProvider.FREELLM_MODEL -> chat.freeModel.ifBlank { ChatProviders.model(ctx) }.ifBlank { "Pick model" }
@@ -1178,7 +1180,7 @@ private fun ModelChip(chat: ChatSession, colors: LookColors, compact: Boolean = 
     Box {
         ChatChip(label, colors, compact, first = true, icon = Icons.Filled.Psychology, onClick = { open = true; more = false })
         NtMenu(open, { open = false }, c(colors.dim)) {
-            if (chat.provider != AiProvider.CLAUDE) {
+            if (!chat.provider.runner) {
                 val models = ChatProviders.models
                 val picked = if (chat.provider == AiProvider.FREELLM_AUTO) ChatProviders.autoRoute(ctx) else chat.freeModel.ifBlank { ChatProviders.model(ctx) }
                 DropdownMenuItem(text = { Text("Provider: " + chat.provider.label, color = c(colors.dim), fontSize = 12.sp) }, onClick = { open = false }, enabled = false)
@@ -1246,7 +1248,7 @@ private fun ModelChip(chat: ChatSession, colors: LookColors, compact: Boolean = 
 
 @Composable
 private fun EffortChip(chat: ChatSession, colors: LookColors, compact: Boolean = false) {
-    if (chat.provider != AiProvider.CLAUDE) return
+    if (!chat.provider.runner) return
     val levels = currentModel(chat)?.efforts ?: emptyList()
     if (levels.isEmpty()) return
     var open by remember { mutableStateOf(false) }
@@ -1267,7 +1269,7 @@ private fun EffortChip(chat: ChatSession, colors: LookColors, compact: Boolean =
 
 @Composable
 private fun ContextChip(chat: ChatSession, colors: LookColors, compact: Boolean = false) {
-    if (chat.provider != AiProvider.CLAUDE) return
+    if (!chat.provider.runner) return
     val ctxInfo = chat.context ?: return
     var open by remember { mutableStateOf(false) }
     val tint = when {
