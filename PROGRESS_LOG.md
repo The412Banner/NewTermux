@@ -1,5 +1,13 @@
 # NewTermux Progress Log
 
+## 2026-12-17 — FreeLLMAPI fallback keeps Claude Code tools (feat/ai-provider-manager, CI building)
+- Why: user wants chats and work to go on when Claude hits a limit, using FreeLLMAPI (github.com/tashfeenahmed/freellmapi, MIT). The branch (3 commits by Big Pickle/OpenCode, 12-17 ~03:00 EST) only had a plain-text fallback (no tools, last 20 messages as text), a wrong default port (8080; FreeLLMAPI = 3001, desktop app 31415) and a "Claude Code FreeLLMAPI mode" switch that was saved but never used. Its first CI run failed, the next two were green; f7eee2c was installed on the Odin 3 (12-16 23:31 EST).
+- User: "fix it for me then on that same branch".
+- Built 5c0d662: new provider CLAUDE_GATEWAY "Claude Code via FreeLLMAPI" (fallback setting + chat picker); the runner starts Claude Code with `env -u ANTHROPIC_API_KEY ANTHROPIC_BASE_URL=<origin> ANTHROPIC_AUTH_TOKEN=<key|freellmapi> CLAUDE_CODE_AUTO_MODE_SERVER=0 CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1` and --resume, so history, files and commands stay. On a limit: old runner stopped (wait <= 8 s), last message sent again. Picker switch restarts the runner. URL trailing /v1 dropped. Unused switch removed. Limit text no longer shown twice; a chat already on a fallback does not switch again.
+- Checked on the Odin (no app build): Claude Code 2.1.348 with the env sends POST /v1/messages to the gateway with `Bearer <token>` (dummy server), not the subscription; the generated shell line keeps quoted values (key with a quote) through the proot `sh -c exec "$@"` step.
+- Not done yet: CI result, app install (ask), a real FreeLLMAPI server (needs the user's free provider keys), a real limit switch. Classic terminal view of a gateway chat still uses the subscription.
+- Separate: Claude Code 2.1.348 (Bun 1.5.0) crashes in some chats ("malloc: pointer is not the start of an allocated block", exit 134; chats 158fdeac 05:20 + 5a369a38 06:18 EST); 2.1.341 still on disk. Not caused by this branch (no change to how Claude starts for Claude chats).
+
 ## 2026-12-08 — Released: NewTermux 2.1.1 (stable, Latest)
 - User 20:3x EST (from the Odin 3 Portal, after installing main 906ae85 there: "installed, better"): "now this build, release as 2.1.1 stable".
 - Backup refs/backup/20261208/main-before-release-2.1.1 = 906ae85a. Release-cut eea13a501d9f983f0105bf10308f13a215de9c99 "Release 2.1.1 (versionCode 34)" (app/build.gradle only: vc 33 -> 34, versionName 2.1.0 -> 2.1.1). Annotated tag v2.1.1 (object 4ead52fd) -> eea13a50.
