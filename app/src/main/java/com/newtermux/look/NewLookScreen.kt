@@ -199,6 +199,9 @@ private fun ChatSection() {
     ) { LookSettings.setString(ctx, LookSettings.KEY_HEADER_MASCOT, it) }
     SwitchLine("Chat beside the terminal when sideways", null, LookSettings.splitLandscape(ctx)) { LookSettings.setBool(ctx, LookSettings.KEY_SPLIT, it) }
     SwitchLine("Chat notifications", null, LookSettings.chatNotify(ctx)) { LookSettings.setBool(ctx, LookSettings.KEY_CHAT_NOTIFY, it) }
+
+    AiProviderSection()
+
     Text(
         "New chat: chat button or long-press + in the toolbar",
         style = MaterialTheme.typography.bodyMedium,
@@ -206,4 +209,96 @@ private fun ChatSection() {
         modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
     )
     Box(Modifier.width(1.dp))
+}
+
+@Composable
+private fun AiProviderSection() {
+    val ctx = LocalContext.current
+    Header("AI provider (fallback)")
+    Text(
+        "Claude stays the default. If Claude says you hit a limit, the chat can continue on FreeLLMAPI.",
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+    )
+
+    val providerOptions = listOf(
+        com.newtermux.chat.AiProvider.CLAUDE.key to "Claude Subscription",
+        com.newtermux.chat.AiProvider.FREELLM_AUTO.key to "FreeLLMAPI Auto",
+        com.newtermux.chat.AiProvider.FREELLM_MODEL.key to "FreeLLMAPI Model Selection",
+    )
+    ChoiceLine("Fallback provider", providerOptions, com.newtermux.chat.ChatProviders.provider(ctx).key) {
+        com.newtermux.chat.ChatProviders.setProvider(ctx, com.newtermux.chat.AiProvider.from(it))
+        com.newtermux.chat.ChatProviders.refreshState(ctx)
+    }
+
+    var url by remember { mutableStateOf(com.newtermux.chat.ChatProviders.baseUrl(ctx)) }
+    OutlinedTextField(
+        value = url,
+        onValueChange = { url = it; com.newtermux.chat.ChatProviders.setBaseUrl(ctx, it) },
+        label = { Text("FreeLLMAPI gateway URL") },
+        placeholder = { Text(com.newtermux.chat.ChatProviders.DEFAULT_URL) },
+        singleLine = true,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+    )
+
+    var key by remember { mutableStateOf("") }
+    val hasKey = com.newtermux.chat.ChatProviders.hasKey(ctx)
+    OutlinedTextField(
+        value = key,
+        onValueChange = { key = it },
+        label = { Text(if (hasKey) "API key (saved) — enter to replace" else "API key (optional)") },
+        singleLine = true,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+    )
+    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        OutlinedButton(onClick = {
+            if (key.isNotBlank()) { com.newtermux.chat.ChatProviders.setApiKey(ctx, key.trim()); key = ""; Toast.makeText(ctx, "API key saved", Toast.LENGTH_SHORT).show() }
+            else Toast.makeText(ctx, "Type a key first", Toast.LENGTH_SHORT).show()
+        }) { Text("Save key") }
+        OutlinedButton(onClick = { com.newtermux.chat.ChatProviders.clearKey(ctx); Toast.makeText(ctx, "API key removed", Toast.LENGTH_SHORT).show() }) { Text("Remove key") }
+    }
+
+    var status by remember { mutableStateOf(com.newtermux.chat.ChatProviders.statusText) }
+    val state = com.newtermux.chat.ChatProviders.state
+    val dot = when (state) {
+        com.newtermux.chat.ProviderState.CONNECTED -> "● Connected"
+        com.newtermux.chat.ProviderState.CONNECTING -> "● Connecting"
+        com.newtermux.chat.ProviderState.DISCONNECTED -> "● Disconnected"
+        com.newtermux.chat.ProviderState.NOT_CONFIGURED -> "● Not configured"
+    }
+    val dotColor = when (state) {
+        com.newtermux.chat.ProviderState.CONNECTED -> androidx.compose.ui.graphics.Color(0xFF4CAF50)
+        com.newtermux.chat.ProviderState.CONNECTING -> androidx.compose.ui.graphics.Color(0xFFFBC02D)
+        com.newtermux.chat.ProviderState.DISCONNECTED -> androidx.compose.ui.graphics.Color(0xFFE53935)
+        com.newtermux.chat.ProviderState.NOT_CONFIGURED -> androidx.compose.ui.graphics.Color(0xFF9E9E9E)
+    }
+    Text(dot, color = dotColor, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp), style = MaterialTheme.typography.bodyMedium)
+    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Button(onClick = {
+            status = "Testing…"
+            com.newtermux.chat.ChatProviders.testConnection(ctx) { ok, msg -> status = msg; Toast.makeText(ctx, msg, Toast.LENGTH_SHORT).show() }
+        }) { Text("Test connection") }
+        OutlinedButton(onClick = {
+            status = "Loading models…"
+            com.newtermux.chat.ChatProviders.loadModels(ctx) { ok, msg -> status = msg; Toast.makeText(ctx, msg, Toast.LENGTH_SHORT).show() }
+        }) { Text("Refresh models") }
+    }
+    if (status.isNotBlank()) Text(status, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp))
+
+    val routeOptions = com.newtermux.chat.ChatProviders.AUTO_ROUTES.map { it to it }
+    ChoiceLine("Automatic routing", routeOptions, com.newtermux.chat.ChatProviders.autoRoute(ctx)) { com.newtermux.chat.ChatProviders.setAutoRoute(ctx, it) }
+
+    val loaded = com.newtermux.chat.ChatProviders.models
+    val modelOptions = listOf("" to "None (use routing)") + loaded.map { it.id to it.label + if (!it.ready) " — unavailable" else "" }
+    ChoiceLine("Selected FreeLLM model", modelOptions, com.newtermux.chat.ChatProviders.model(ctx)) { com.newtermux.chat.ChatProviders.setModel(ctx, it) }
+    if (loaded.isEmpty()) {
+        Text("No models loaded yet. Tap Refresh models.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp))
+    } else {
+        Text("Models: ${loaded.size}. Unavailable models are marked.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp))
+    }
+
+    SwitchLine("Claude Code FreeLLMAPI mode (advanced)", "Use only if your FreeLLMAPI supports the Anthropic-compatible endpoint.", com.newtermux.chat.ChatProviders.claudeCodeMode(ctx)) {
+        com.newtermux.chat.ChatProviders.setClaudeCodeMode(ctx, it)
+    }
 }

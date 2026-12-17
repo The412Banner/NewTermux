@@ -159,6 +159,10 @@ class ChatSession(val id: String, val dir: File, private val app: Context) {
     var effort by mutableStateOf("")
     /** Effort picked in the app ("" = Claude's default); passed with --effort and set live. */
     var effortChoice = ""
+    /** Which AI this chat uses (Claude runner or FreeLLMAPI). */
+    var provider by mutableStateOf(AiProvider.CLAUDE)
+    /** Model for FreeLLMAPI model-selection mode (per chat). */
+    var freeModel by mutableStateOf("")
     var context by mutableStateOf<ContextInfo?>(null)
     /** This chat's picture ("" = the all-chats choice); see com.newtermux.modern.ChatAvatars. */
     var avatar by mutableStateOf("")
@@ -209,6 +213,8 @@ class ChatSession(val id: String, val dir: File, private val app: Context) {
             modelChoice = o.optString("model", "")
             effortChoice = o.optString("effort", "")
             avatar = o.optString("avatar", "")
+            provider = AiProvider.from(o.optString("provider", provider.key))
+            freeModel = o.optString("freeModel", freeModel)
             if (effortChoice.isNotEmpty()) effort = effortChoice
             created = o.optLong("created", created)
             claudeSessionId = o.optString("sessionId").ifEmpty { null }
@@ -220,6 +226,7 @@ class ChatSession(val id: String, val dir: File, private val app: Context) {
             .put("name", name).put("cwd", cwd).put("mode", mode).put("created", created)
             .put("sessionId", claudeSessionId ?: "")
             .put("model", modelChoice).put("effort", effortChoice).put("avatar", avatar)
+            .put("provider", provider.key).put("freeModel", freeModel)
         io.execute { runCatching { metaFile.writeText(o.toString()) } }
     }
 
@@ -244,7 +251,21 @@ class ChatSession(val id: String, val dir: File, private val app: Context) {
             saveQueue()
             return
         }
-        deliver(item, images)
+        if (provider != AiProvider.CLAUDE) {
+            if (images.isNotEmpty()) {
+                items.add(NoteItem("n${counter++}", "Pictures are only supported in Claude mode. Switch back to Claude to send images.", true))
+                item.pending = false
+                return
+            }
+            if (t.startsWith("/")) {
+                items.add(NoteItem("n${counter++}", "Claude commands like /help work only in Claude mode. Switch to Claude to run them.", true))
+                item.pending = false
+                return
+            }
+            deliverFreeLlm(item, t)
+        } else {
+            deliver(item, images)
+        }
     }
 
     private fun isDefaultName(n: String) = n == "Claude" || Regex("Claude \\d+").matches(n)
@@ -307,8 +328,106 @@ class ChatSession(val id: String, val dir: File, private val app: Context) {
         saveQueue()
         list.forEach {
             it.item.queued = false
-            deliver(it.item, it.images)
+            if (provider != AiProvider.CLAUDE) deliverFreeLlm(it.item, it.item.text) else deliver(it.item, it.images)
         }
+    }
+
+    // ------------------------------------------------------------------ FreeLLMAPI path
+
+    private fun deliverFreeLlm(item: UserItem, text: String, logUser: Boolean = true) {
+        pendingUsers.addLast(item)
+        item.pending = true
+        busy = true
+        thinking = true
+        turnStart = System.currentTimeMillis()
+        lastActivity = turnStart
+        // Persist the user message so history reloads cleanly (Claude runner does this itself).
+        if (logUser) {
+            runCatching {
+                val obj = JSONObject().put("type", "user")
+                    .put("message", JSONObject().put("role", "user").put("content",
+                        JSONArray().put(JSONObject().put("type", "text").put("text", text))))
+                append(obj.toString())
+            }
+        }
+        val msgs = buildFreeLlmMessages(text)
+        val targetModel = ChatProviders.effectiveModel(app, provider, freeModel)
+        model = targetModel
+        val reply = TextItem("f${System.nanoTime()}", "freellm")
+        items.add(reply)
+        ChatProviders.sendChat(app, provider, freeModel, msgs,
+            onDelta = { chunk -> thinking = false; reply.text += chunk; preview = reply.text.lineSequence().lastOrNull { it.isNotBlank() }?.take(80) ?: preview },
+            onDone = { err ->
+                busy = false
+                thinking = false
+                item.pending = false
+                pendingUsers.remove(item)
+                if (err != null) {
+                    items.remove(reply)
+                    items.add(NoteItem("n${counter++}", err, true))
+                    ChatAlerts.notify(app, this, "$name error", err)
+                } else {
+                    reply.final = true
+                    if (reply.text.isBlank()) { items.remove(reply); items.add(NoteItem("n${counter++}", "(empty reply from $targetModel)", true)) }
+                    else {
+                        runCatching {
+                            val obj = JSONObject().put("type", "assistant")
+                                .put("message", JSONObject().put("role", "assistant").put("content",
+                                    JSONArray().put(JSONObject().put("type", "text").put("text", reply.text))))
+                            append(obj.toString())
+                        }
+                        ChatAlerts.notify(app, this, "$name is done", preview.ifEmpty { "Reply ready" })
+                    }
+                }
+            }
+        )
+    }
+
+    /**
+     * When Claude says it hit a limit, switch this chat to the configured FreeLLM provider and
+     * resend the last user message there. Returns true if the switch happened.
+     */
+    private fun tryAutoSwitchToFreeLlm(limitMsg: String): Boolean {
+        val fallback = ChatProviders.provider(app)
+        val reason = ChatProviders.notReadyReason(app, fallback)
+        if (fallback == AiProvider.CLAUDE || reason != null) {
+            val why = reason ?: "No fallback provider selected"
+            items.add(NoteItem("n${counter++}", "Claude hit a limit. $why.\n\n$limitMsg", true))
+            return false
+        }
+        val last = pendingUsers.removeLastOrNull() ?: items.lastOrNull { it is UserItem } as? UserItem
+        last?.pending = false
+        val text = last?.text?.trim().orEmpty()
+        provider = fallback
+        if (provider == AiProvider.FREELLM_MODEL && freeModel.isBlank()) freeModel = ChatProviders.model(app)
+        saveMeta()
+        val target = ChatProviders.effectiveModel(app, provider, freeModel).ifBlank { provider.label }
+        model = target
+        items.add(NoteItem("n${counter++}", "Claude hit a limit. Switched to $target and continuing this chat.", false))
+        if (text.isNotEmpty()) {
+            // resend the last message on the fallback (keeps the same conversation)
+            deliverFreeLlm(last ?: UserItem("u${System.nanoTime()}", text, 0), text, logUser = false)
+        } else {
+            items.add(NoteItem("n${counter++}", "No message to resend. Type your message again to continue on $target.", false))
+        }
+        return true
+    }
+
+    private fun buildFreeLlmMessages(latest: String): List<Pair<String, String>> {
+        val out = ArrayList<Pair<String, String>>()
+        out.add("system" to "You are a helpful assistant in the NewTermux chat app on Android. Reply clearly and concisely.")
+        // include recent conversation for context (text only)
+        val history = items.filter { (it is UserItem && !it.pending && !it.queued) || (it is TextItem && it.final) }
+            .takeLast(20)
+        for (it in history) {
+            when (it) {
+                is UserItem -> if (it.text.isNotBlank()) out.add("user" to it.text)
+                is TextItem -> if (it.text.isNotBlank()) out.add("assistant" to it.text)
+            }
+        }
+        // ensure latest user message is present
+        if (out.lastOrNull()?.second != latest) out.add("user" to latest)
+        return out
     }
 
     fun cancelQueued(item: UserItem) {
@@ -670,8 +789,12 @@ class ChatSession(val id: String, val dir: File, private val app: Context) {
                     if (live) items.add(NoteItem("n${counter++}", "Stopped", false))
                 } else if (o.optBoolean("is_error") || (sub.isNotEmpty() && sub != "success")) {
                     val msg = o.optString("result").ifEmpty { sub }
-                    items.add(NoteItem("n${counter++}", msg, true))
-                    if (live) ChatAlerts.notify(app, this, "$name stopped", msg)
+                    if (live && ChatProviders.isClaudeLimitMessage(msg) && tryAutoSwitchToFreeLlm(msg)) {
+                        // switched; message already added
+                    } else {
+                        items.add(NoteItem("n${counter++}", msg, true))
+                        if (live) ChatAlerts.notify(app, this, "$name stopped", msg)
+                    }
                 } else if (live) {
                     ChatAlerts.notify(app, this, "$name is done", preview.ifEmpty { "Claude finished" })
                 }
@@ -1130,6 +1253,9 @@ object ChatManager {
         chat.mode = LookSettings.chatMode(ctx)
         chat.modelChoice = LookSettings.chatModel(ctx)
         chat.effortChoice = LookSettings.chatEffort(ctx)
+        // Default provider stays Claude; fallback is used automatically on limit-hit.
+        chat.provider = AiProvider.CLAUDE
+        chat.freeModel = ChatProviders.model(ctx)
         if (chat.effortChoice.isNotEmpty()) chat.effort = chat.effortChoice
         if (chat.modelChoice.isNotEmpty()) models.firstOrNull { it.value == chat.modelChoice }?.resolved?.let { chat.model = it }
         chat.saveMeta()

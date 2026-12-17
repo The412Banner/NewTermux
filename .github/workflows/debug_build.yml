@@ -7,9 +7,11 @@ on:
       - 'github-releases/**'
       - 'claude-integration'
       - 'feature/**'
+      - 'feat/**'
   pull_request:
     branches:
       - main
+  workflow_dispatch:
 
 jobs:
   build:
