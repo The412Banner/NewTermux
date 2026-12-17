@@ -423,6 +423,7 @@ class ChatSession(val id: String, val dir: File, private val app: Context) {
             when (it) {
                 is UserItem -> if (it.text.isNotBlank()) out.add("user" to it.text)
                 is TextItem -> if (it.text.isNotBlank()) out.add("assistant" to it.text)
+                else -> {}
             }
         }
         // ensure latest user message is present
