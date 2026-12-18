@@ -1,5 +1,9 @@
 # NewTermux Progress Log
 
+## 2026-12-18 — Usage window: pay with Plan or API credits (feature/api-credits, building, NOT device-tested)
+- **Why:** user: show the available API credits in the Usage window while chats use them, a simple switch between subscription and API, and a "Set up API key" button with a link to get the key and a help button. Today OpenCode set API mode up by hand (/etc/claude-code/managed-settings.json apiKeyHelper + /root/.config/anthropic/apikey in the Ubuntu rootfs).
+- **Built:** ChatApi.kt: key kept encrypted (Android keystore, AES-GCM), Test = one 1-token request (x-api-key, then Bearer), Plan/API switch writes or removes the managed setting (other managed settings kept) and the key file, then ends the running chats' Claude so the next message restarts on the new choice; a key a manual set-up left is taken over. Spending = increase of each reply's total_cost_usd while the chat's init said apiKeySource apiKeyHelper/ANTHROPIC_API_KEY (live replies only; replays move the mark), against "left now" the user enters + monthly credit + renewal day (estimate; exact balance = billing page). Usage pill shows "API $N" in API mode; window: Pay with Plan | API credits, credits bar + line, Correct the credit, key …last4 with Set up / Change, Get a key (platform.claude.com/settings/keys, checked: console.anthropic.com redirects there), How? steps.
+
 ## 2026-12-08 — Released: NewTermux 2.1.1 (stable, Latest)
 - User 20:3x EST (from the Odin 3 Portal, after installing main 906ae85 there: "installed, better"): "now this build, release as 2.1.1 stable".
 - Backup refs/backup/20261208/main-before-release-2.1.1 = 906ae85a. Release-cut eea13a501d9f983f0105bf10308f13a215de9c99 "Release 2.1.1 (versionCode 34)" (app/build.gradle only: vc 33 -> 34, versionName 2.1.0 -> 2.1.1). Annotated tag v2.1.1 (object 4ead52fd) -> eea13a50.

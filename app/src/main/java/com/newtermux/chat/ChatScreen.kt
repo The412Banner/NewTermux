@@ -45,6 +45,7 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Checklist
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.HelpOutline
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.Share
@@ -67,6 +68,8 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -1147,22 +1150,39 @@ private fun ContextChip(chat: ChatSession, colors: LookColors, compact: Boolean 
 
 /**
  * The account's usage as a live pill: a ring and the percentage of the window nearest its limit (the week, as
- * Claude reports it with each reply). A tap shows every window with its reset time (in the phone's time zone),
- * whether extra usage is on, and when Claude last reported it.
+ * Claude reports it with each reply), or, while Claude pays with API credits, the credit left (ChatApi). A tap shows
+ * every window with its reset time (in the phone's time zone), whether extra usage is on, when Claude last reported
+ * it, and the Plan / API credits switch with the API key's set-up.
  */
 @Composable
 private fun UsageChip(colors: LookColors, compact: Boolean = false) {
-    val info = ChatUsage.info ?: return
-    val top = info.windows.maxByOrNull { it.used } ?: return
-    val pct = (top.used * 100).toInt().coerceIn(0, 100)
+    val ctx = LocalContext.current
+    LaunchedEffect(Unit) { ChatApi.refresh(ctx) }
+    val info = ChatUsage.info
+    val api = ChatApi.apiMode
+    if (info == null && !api) return
     var open by remember { mutableStateOf(false) }
     fun tintOf(p: Int): Color? = when {
         p >= 90 -> c(colors.red)
         p >= 75 -> Color(LookColors.CLAUDE_ORANGE)
         else -> null
     }
-    val tint = tintOf(pct)
-    val label = "${ChatUsage.label(top.name)} $pct %"
+    val top = info?.windows?.maxByOrNull { it.used }
+    val left = ChatApi.left()
+    val frac: Float
+    val tint: Color?
+    val label: String
+    if (api) {
+        frac = if (ChatApi.leftAtStart > 0) (1.0 - left / ChatApi.leftAtStart).toFloat().coerceIn(0f, 1f) else 1f
+        tint = when { left < 5 -> c(colors.red); left < 20 -> Color(LookColors.CLAUDE_ORANGE); else -> null }
+        label = "API $${"%.0f".format(left)}"
+    } else {
+        val t = top ?: return
+        val pct = (t.used * 100).toInt().coerceIn(0, 100)
+        frac = t.used.coerceIn(0f, 1f)
+        tint = tintOf(pct)
+        label = "${ChatUsage.label(t.name)} $pct %"
+    }
     if (compact) ChatChip(label, colors, true, tint = tint, onClick = { open = true })
     else {
         val fg = tint ?: c(colors.dim)
@@ -1173,28 +1193,71 @@ private fun UsageChip(colors: LookColors, compact: Boolean = false) {
             horizontalArrangement = Arrangement.spacedBy(5.dp),
         ) {
             CircularProgressIndicator(
-                progress = { top.used.coerceIn(0f, 1f) }, modifier = Modifier.size(12.dp),
+                progress = { frac }, modifier = Modifier.size(12.dp),
                 color = fg, trackColor = fg.copy(alpha = 0.25f), strokeWidth = 2.dp,
             )
             Text(label, color = fg, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
         }
     }
+    var keyDialog by remember { mutableStateOf(false) }
+    var creditDialog by remember { mutableStateOf(false) }
+    var help by remember { mutableStateOf(false) }
+    var problem by remember { mutableStateOf<String?>(null) }
     if (open) {
         val zone = java.util.TimeZone.getDefault()
         val whenFmt = remember { java.text.SimpleDateFormat("EEE, MMM d 'at' h:mm a z", java.util.Locale.getDefault()).apply { timeZone = zone } }
         val timeFmt = remember { java.text.SimpleDateFormat("h:mm a", java.util.Locale.getDefault()).apply { timeZone = zone } }
         fun inTime(sec: Long): String {
-            val left = sec * 1000 - System.currentTimeMillis()
-            if (left <= 0) return "now"
-            val h = left / 3_600_000
-            return if (h >= 24) "in ${h / 24} d ${h % 24} h" else "in $h h ${left / 60_000 % 60} min"
+            val left2 = sec * 1000 - System.currentTimeMillis()
+            if (left2 <= 0) return "now"
+            val h = left2 / 3_600_000
+            return if (h >= 24) "in ${h / 24} d ${h % 24} h" else "in $h h ${left2 / 60_000 % 60} min"
         }
         AlertDialog(
             onDismissRequest = { open = false },
             title = { Text("Usage") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    info.windows.forEach { w ->
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    // Plan or API credits
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text("Pay with", fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                        Row(Modifier.clip(RoundedCornerShape(10.dp)).background(c(colors.panel2)).padding(2.dp)) {
+                            listOf(false to "Plan", true to "API credits").forEach { (v, name) ->
+                                val on = api == v
+                                Text(name, color = if (on) Color.White else c(colors.dim), fontSize = 13.sp,
+                                    modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(if (on) c(colors.accent) else Color.Transparent)
+                                        .clickable {
+                                            if (on) return@clickable
+                                            if (v && !ChatApi.hasKey) { keyDialog = true; return@clickable }
+                                            problem = ChatApi.setApiMode(ctx, v)
+                                        }.padding(horizontal = 10.dp, vertical = 5.dp))
+                            }
+                        }
+                    }
+                    problem?.let { Text(it, fontSize = 13.sp, color = c(colors.red)) }
+                    if (api) {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Row(Modifier.fillMaxWidth()) {
+                                Text("API credits", fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                                Text("about $${"%.2f".format(left)} left", fontFamily = Mono, color = tint ?: c(colors.fg))
+                            }
+                            Box(Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(50)).background(c(colors.panel2))) {
+                                Box(Modifier.fillMaxWidth(frac).height(8.dp).clip(RoundedCornerShape(50)).background(tint ?: c(colors.accent)))
+                            }
+                            Text("$${"%.2f".format(ChatApi.spent)} used since the count started · $${"%.0f".format(ChatApi.monthly)} a month, " +
+                                "renews on day ${ChatApi.creditDay(ctx)}", fontSize = 13.sp, color = c(colors.dim))
+                            Text("Estimate from Claude's own cost per reply. Exact balance: the billing page.", fontSize = 12.sp, color = c(colors.dim))
+                            TextButton(onClick = { creditDialog = true }, contentPadding = PaddingValues(0.dp)) { Text("Correct the credit") }
+                        }
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(if (ChatApi.hasKey) "API key ${ChatApi.keyHint(ctx)}" else "No API key yet", fontSize = 13.sp,
+                            color = c(colors.dim), modifier = Modifier.weight(1f))
+                        TextButton(onClick = { keyDialog = true }) { Text(if (ChatApi.hasKey) "Change key" else "Set up API key") }
+                        IconButton(onClick = { help = true }) { Icon(Icons.Filled.HelpOutline, contentDescription = "How to make an API key") }
+                    }
+                    HorizontalDivider(color = c(colors.line))
+                    info?.windows?.forEach { w ->
                         val p = (w.used * 100).toInt().coerceIn(0, 100)
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Row(Modifier.fillMaxWidth()) {
@@ -1217,24 +1280,137 @@ private fun UsageChip(colors: LookColors, compact: Boolean = false) {
                             }
                         }
                     }
-                    Text(
-                        when {
-                            info.usingOverage -> "Extra usage: in use"
-                            info.overageEnabled -> "Extra usage: on"
-                            else -> "Extra usage: off" + if (info.overageOffReason == "org_level_disabled") " (turned off for the account)" else ""
-                        },
-                        fontSize = 13.sp, color = c(colors.dim),
-                    )
-                    val at = runCatching {
-                        java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", java.util.Locale.US)
-                            .apply { timeZone = java.util.TimeZone.getTimeZone("UTC") }.parse(info.at.take(19))?.time
-                    }.getOrNull()
-                    if (at != null) Text("Updated ${timeFmt.format(java.util.Date(at))}, with Claude's last reply", fontSize = 12.sp, color = c(colors.dim))
+                    if (info != null) {
+                        Text(
+                            when {
+                                info.usingOverage -> "Extra usage: in use"
+                                info.overageEnabled -> "Extra usage: on"
+                                else -> "Extra usage: off" + if (info.overageOffReason == "org_level_disabled") " (turned off for the account)" else ""
+                            },
+                            fontSize = 13.sp, color = c(colors.dim),
+                        )
+                        val at = runCatching {
+                            java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", java.util.Locale.US)
+                                .apply { timeZone = java.util.TimeZone.getTimeZone("UTC") }.parse(info.at.take(19))?.time
+                        }.getOrNull()
+                        if (at != null) Text("Plan updated ${timeFmt.format(java.util.Date(at))}, with Claude's last reply on the plan",
+                            fontSize = 12.sp, color = c(colors.dim))
+                    }
                 }
             },
             confirmButton = { TextButton(onClick = { open = false }) { Text("Close") } },
         )
     }
+    if (keyDialog) ApiKeyDialog(onDismiss = { keyDialog = false }, onHelp = { help = true }) { problem = null }
+    if (creditDialog) CreditDialog { creditDialog = false }
+    if (help) ApiKeyHelp { help = false }
+}
+
+/** Paste an Anthropic API key, check it with one tiny request, keep it (encrypted). */
+@Composable
+private fun ApiKeyDialog(onDismiss: () -> Unit, onHelp: () -> Unit, onSaved: () -> Unit) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var key by remember { mutableStateOf("") }
+    var state by remember { mutableStateOf<String?>(null) }
+    var ok by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("API key") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = key, onValueChange = { key = it.trim(); ok = false; state = null },
+                    label = { Text("Paste the key (sk-ant-…)") }, singleLine = true,
+                    visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(onClick = {
+                        runCatching {
+                            ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(ChatApi.KEYS_URL))
+                                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+                        }
+                    }) { Text("Get a key") }
+                    TextButton(onClick = onHelp) { Text("How?") }
+                    Spacer(Modifier.weight(1f))
+                    TextButton(enabled = key.startsWith("sk-") && !busy, onClick = {
+                        busy = true; state = "Checking…"
+                        scope.launch {
+                            val r = withContext(Dispatchers.IO) { ChatApi.test(key) }
+                            busy = false; ok = r == null; state = r ?: "The key works."
+                        }
+                    }) { Text("Test") }
+                }
+                state?.let { Text(it, fontSize = 13.sp) }
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = key.startsWith("sk-") && !busy, onClick = {
+                ChatApi.saveKey(ctx, key)
+                onSaved()
+                onDismiss()
+            }) { Text(if (ok) "Save" else "Save anyway") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+/** The credit as the billing page shows it, the monthly amount and its renewal day. */
+@Composable
+private fun CreditDialog(onDismiss: () -> Unit) {
+    val ctx = LocalContext.current
+    var leftNow by remember { mutableStateOf("%.2f".format(ChatApi.left())) }
+    var monthly by remember { mutableStateOf("%.0f".format(ChatApi.monthly)) }
+    var day by remember { mutableStateOf(ChatApi.creditDay(ctx).toString()) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("API credit") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(value = leftNow, onValueChange = { leftNow = it }, label = { Text("Left now ($)") }, singleLine = true)
+                OutlinedTextField(value = monthly, onValueChange = { monthly = it }, label = { Text("Monthly credit ($)") }, singleLine = true)
+                OutlinedTextField(value = day, onValueChange = { day = it }, label = { Text("Renews on day") }, singleLine = true)
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                ChatApi.setCredit(ctx, leftNow.toDoubleOrNull() ?: ChatApi.left(), monthly.toDoubleOrNull() ?: ChatApi.monthly,
+                    day.toIntOrNull() ?: ChatApi.creditDay(ctx))
+                onDismiss()
+            }) { Text("Save") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+/** How to make an API key, in a few steps. */
+@Composable
+private fun ApiKeyHelp(onDismiss: () -> Unit) {
+    val ctx = LocalContext.current
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Make an API key") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("1. Tap Open below (Anthropic's API keys page).")
+                Text("2. Sign in with the same account as your Claude plan.")
+                Text("3. Tap Create key, give it a name (for example NewTermux).")
+                Text("4. Copy the key. It is shown only once.")
+                Text("5. Back here: Set up API key, paste, Test, Save.")
+                Text("The credit comes from that account's API billing.", fontSize = 13.sp)
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                runCatching {
+                    ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(ChatApi.KEYS_URL))
+                        .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+                }
+            }) { Text("Open") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Close") } },
+    )
 }
 
 /** Slash commands matching what is typed after "/" (shown above the message box). */

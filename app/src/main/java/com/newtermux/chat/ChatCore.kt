@@ -353,6 +353,10 @@ class ChatSession(val id: String, val dir: File, private val app: Context) {
     private val toolsById = HashMap<String, ToolItem>()
     private val pendingUsers = ArrayDeque<UserItem>()
     private var currentGen = 0
+    /** How this chat's Claude process pays ("apiKeyHelper" = API credits, "none" = the subscription), from its start. */
+    private var keySource = ""
+    /** The process's cost so far at the last reply (it restarts at 0 with every process). */
+    private var lastCost = 0.0
     private var msgTokens = 0
     private var doneTokens = 0
     private var counter = 0
@@ -771,6 +775,8 @@ class ChatSession(val id: String, val dir: File, private val app: Context) {
             "nt_start" -> {
                 currentGen = o.optInt("gen", currentGen + 1)
                 running = true
+                lastCost = 0.0
+                keySource = ""
             }
             "nt_exit" -> {
                 running = false
@@ -791,6 +797,7 @@ class ChatSession(val id: String, val dir: File, private val app: Context) {
             }
             "system" -> when (o.optString("subtype")) {
                 "init" -> {
+                    keySource = o.optString("apiKeySource")
                     val sid = o.optString("session_id")
                     if (sid.isNotEmpty() && sid != claudeSessionId) {
                         claudeSessionId = sid
@@ -824,6 +831,13 @@ class ChatSession(val id: String, val dir: File, private val app: Context) {
             "result" -> {
                 busy = false
                 thinking = false
+                // API credits: the increase of the process's cost (replayed results only move the mark).
+                val cost = o.optDouble("total_cost_usd", -1.0)
+                if (cost >= 0.0) {
+                    val delta = if (cost >= lastCost) cost - lastCost else cost
+                    lastCost = cost
+                    if (live && (keySource == "apiKeyHelper" || keySource == "ANTHROPIC_API_KEY")) ChatApi.addSpend(app, delta)
+                }
                 // Slash commands are not echoed back; their result means they arrived.
                 pendingUsers.filter { it.text.startsWith("/") }.forEach { it.pending = false; pendingUsers.remove(it) }
                 val sub = o.optString("subtype")
