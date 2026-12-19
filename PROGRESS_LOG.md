@@ -1,13 +1,14 @@
 # NewTermux Progress Log
 
-## 2026-12-19 — Chat: tappable links (feature/chat-links, installed Odin, tap test pending)
+## 2026-12-19 — Chat: tappable links (MERGED main, user-tested Odin, not released)
 - **Why:** user (Odin 3 Portal, screenshot of a reply with a "Sources:" line): links shown in chat can't be tapped.
 - **Cause (main 359319f):** Markdown.kt inlineMarkdown() styled [text](url) blue + underlined but dropped the address (no link annotation); bare https:// addresses were not detected at all.
 - **Built:** 5081a4ca: [text](url), <url> and bare http(s) addresses become LinkAnnotation.Url; tap -> ACTION_VIEW (browsable, new task), "Can't open this link" toast if nothing opens it; works in paragraphs, headings, lists, quotes, tables; trailing punctuation and unbalanced ) are left out of the address. Code spans/blocks unchanged.
 - **Checked:** bareUrlEnd() compiled from the real source with kotlinc 2.2.20 and run on 10 cases, 10/10 OK.
 - **CI:** Build 50531522078 (headSha 5081a4ca) GREEN (both jobs). arm64 APK staged /sdcard/Download/NewTermux-chat-links-5081a4ca.apk, sha256 ad95c556... == build sums == device; cert b6da0148 == installed 2.4.0 (update keeps data). Install = asked; user "install it", installing 14:53 EST (pm install -r via rootsh, then am start). Resume: check versionName 2.4.0+5081a4c + /sdcard/Download/.nt-install.log + no com.termux crash, then user taps a link.
 - **Installed:** Odin 3 Portal 14:54 EST (pm Success, versionName 2.4.0+5081a4c, 0 com.termux crashes in crash log, chat resumed).
-- **Open:** user taps a link (markdown + bare), long-press select still works; merge = user word.
+- **Device test:** user tapped test links (plain, named, sentence end, brackets, table) on the Odin 3 Portal and said "good" (~14:55 EST); per-link results not listed by the user.
+- **Merge:** user "merge it to main" ~14:55 EST. Backup refs/backup/20261219/main-before-chat-links = 359319ff; main fast-forwarded to this branch (code == tested 5081a4ca, only PROGRESS_LOG.md differs). Not released.
 - **Resume:** worktree /root/src/NewTermux-wt/chat-links, branch feature/chat-links.
 
 ## 2026-12-18 — Released: NewTermux 2.4.0 (stable, Latest)
