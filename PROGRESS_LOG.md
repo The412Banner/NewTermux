@@ -5,7 +5,7 @@
 - **Cause (main 359319f):** Markdown.kt inlineMarkdown() styled [text](url) blue + underlined but dropped the address (no link annotation); bare https:// addresses were not detected at all.
 - **Built:** 5081a4ca: [text](url), <url> and bare http(s) addresses become LinkAnnotation.Url; tap -> ACTION_VIEW (browsable, new task), "Can't open this link" toast if nothing opens it; works in paragraphs, headings, lists, quotes, tables; trailing punctuation and unbalanced ) are left out of the address. Code spans/blocks unchanged.
 - **Checked:** bareUrlEnd() compiled from the real source with kotlinc 2.2.20 and run on 10 cases, 10/10 OK.
-- **CI:** Build 50531522078 (headSha 5081a4ca) GREEN (both jobs). arm64 APK staged /sdcard/Download/NewTermux-chat-links-5081a4ca.apk, sha256 ad95c556... == build sums == device; cert b6da0148 == installed 2.4.0 (update keeps data). Install = asked 12-19 ~15:0x EST.
+- **CI:** Build 50531522078 (headSha 5081a4ca) GREEN (both jobs). arm64 APK staged /sdcard/Download/NewTermux-chat-links-5081a4ca.apk, sha256 ad95c556... == build sums == device; cert b6da0148 == installed 2.4.0 (update keeps data). Install = asked; user "install it", installing 14:53 EST (pm install -r via rootsh, then am start). Resume: check versionName 2.4.0+5081a4c + /sdcard/Download/.nt-install.log + no com.termux crash, then user taps a link.
 - **Open:** device test (tap a link inside the select-text area, long-press select still works), install = ask; merge = user word.
 - **Resume:** worktree /root/src/NewTermux-wt/chat-links, branch feature/chat-links.
 
