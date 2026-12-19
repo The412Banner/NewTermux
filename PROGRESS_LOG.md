@@ -1,5 +1,14 @@
 # NewTermux Progress Log
 
+## 2026-12-19 — Chat: tappable links (feature/chat-links, building, NOT device-tested)
+- **Why:** user (Odin 3 Portal, screenshot of a reply with a "Sources:" line): links shown in chat can't be tapped.
+- **Cause (main 359319f):** Markdown.kt inlineMarkdown() styled [text](url) blue + underlined but dropped the address (no link annotation); bare https:// addresses were not detected at all.
+- **Built:** 5081a4ca: [text](url), <url> and bare http(s) addresses become LinkAnnotation.Url; tap -> ACTION_VIEW (browsable, new task), "Can't open this link" toast if nothing opens it; works in paragraphs, headings, lists, quotes, tables; trailing punctuation and unbalanced ) are left out of the address. Code spans/blocks unchanged.
+- **Checked:** bareUrlEnd() compiled from the real source with kotlinc 2.2.20 and run on 10 cases, 10/10 OK.
+- **CI:** Build 50531522078 (headSha 5081a4ca), running.
+- **Open:** device test (tap a link inside the select-text area, long-press select still works), install = ask; merge = user word.
+- **Resume:** worktree /root/src/NewTermux-wt/chat-links, branch feature/chat-links.
+
 ## 2026-12-18 — Released: NewTermux 2.4.0 (stable, Latest)
 - User 22:1x EST, after being told the Plan/API switch was not device-tested: "merge to main and release a new stable". Product decision recorded: ship without a device test of the new buttons.
 - Backup refs/backup/20261218/main-before-api-credits = 9d21daf8. main fast-forwarded to feature/api-credits 00e422b9 (= the build installed on the Odin 3 Portal 14:47 EST, installed APK sha256 433e57e5 == CI build 50373474743).
