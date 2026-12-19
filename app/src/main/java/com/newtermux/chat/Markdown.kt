@@ -22,9 +22,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.LinkInteractionListener
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
@@ -134,13 +139,58 @@ private fun formatTable(src: String): String {
     }
 }
 
-/** Inline markdown: `code`, **bold**, *italic* / _italic_, ~~strike~~, [text](url). */
-fun inlineMarkdown(text: String, colors: LookColors): AnnotatedString = buildAnnotatedString {
+/** End (exclusive) of a bare web address starting at [start], without trailing punctuation; -1 if none starts there. */
+internal fun bareUrlEnd(text: String, start: Int): Int {
+    if (!text.startsWith("http://", start) && !text.startsWith("https://", start)) return -1
+    if (start > 0 && (text[start - 1].isLetterOrDigit() || text[start - 1] == '/')) return -1
+    var end = start
+    while (end < text.length && !text[end].isWhitespace() && text[end] !in "<>\"'`") end++
+    while (end > start) {
+        val last = text[end - 1]
+        val open = when (last) { ')' -> '('; ']' -> '['; else -> null }
+        val unbalanced = open != null && text.substring(start, end).count { it == open } < text.substring(start, end).count { it == last }
+        if (last in ".,;:!?*_~" || unbalanced) end-- else break
+    }
+    return if (text.indexOf("://", start) + 3 < end) end else -1
+}
+
+private fun AnnotatedString.Builder.appendLink(label: String, url: String, colors: LookColors, onLink: LinkInteractionListener?) {
+    val style = TextLinkStyles(SpanStyle(color = c(colors.accent), textDecoration = TextDecoration.Underline))
+    withLink(LinkAnnotation.Url(url, style, onLink)) { append(label) }
+}
+
+/** Opens a tapped link in the browser (or the app for its scheme); shows a short note when nothing can open it. */
+internal fun openChatLink(ctx: android.content.Context, url: String) {
+    val target = if (url.startsWith("www.")) "https://$url" else url
+    val view = android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(target))
+        .addCategory(android.content.Intent.CATEGORY_BROWSABLE)
+        .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+    runCatching { ctx.startActivity(view) }.onFailure {
+        android.widget.Toast.makeText(ctx, "Can't open this link", android.widget.Toast.LENGTH_SHORT).show()
+    }
+}
+
+/** Inline markdown: `code`, **bold**, *italic* / _italic_, ~~strike~~, [text](url), <url> and bare web addresses (tappable). */
+fun inlineMarkdown(text: String, colors: LookColors, onLink: LinkInteractionListener? = null): AnnotatedString = buildAnnotatedString {
     var i = 0
     val n = text.length
     while (i < n) {
         val ch = text[i]
         when {
+            ch == 'h' && bareUrlEnd(text, i) > i -> {
+                val end = bareUrlEnd(text, i)
+                val url = text.substring(i, end)
+                appendLink(url, url, colors, onLink)
+                i = end
+                continue
+            }
+            ch == '<' && bareUrlEnd(text, i + 1) > i + 1 && text.getOrNull(bareUrlEnd(text, i + 1)) == '>' -> {
+                val end = bareUrlEnd(text, i + 1)
+                val url = text.substring(i + 1, end)
+                appendLink(url, url, colors, onLink)
+                i = end + 1
+                continue
+            }
             ch == '`' -> {
                 val end = text.indexOf('`', i + 1)
                 if (end > i) {
@@ -156,7 +206,7 @@ fun inlineMarkdown(text: String, colors: LookColors): AnnotatedString = buildAnn
                 val end = text.indexOf(mark, i + 2)
                 if (end > i + 2) {
                     pushStyle(SpanStyle(fontWeight = FontWeight.Bold))
-                    append(inlineMarkdown(text.substring(i + 2, end), colors))
+                    append(inlineMarkdown(text.substring(i + 2, end), colors, onLink))
                     pop()
                     i = end + 2
                     continue
@@ -186,9 +236,9 @@ fun inlineMarkdown(text: String, colors: LookColors): AnnotatedString = buildAnn
                 val close = text.indexOf("](", i)
                 val endUrl = if (close > i) text.indexOf(')', close) else -1
                 if (close > i && endUrl > close) {
-                    pushStyle(SpanStyle(color = c(colors.accent), textDecoration = TextDecoration.Underline))
-                    append(text.substring(i + 1, close))
-                    pop()
+                    val url = text.substring(close + 2, endUrl).trim()
+                    val label = text.substring(i + 1, close)
+                    if (url.isNotEmpty()) appendLink(label, url, colors, onLink) else append(label)
                     i = endUrl + 1
                     continue
                 }
@@ -205,7 +255,7 @@ fun inlineMarkdown(text: String, colors: LookColors): AnnotatedString = buildAnn
  * whose columns still don't fit at that size scrolls sideways.
  */
 @Composable
-private fun TableView(t: MdBlock.Table, colors: LookColors) {
+private fun TableView(t: MdBlock.Table, colors: LookColors, onLink: LinkInteractionListener?) {
     val cols = t.rows.maxOf { it.size }
     val natural = (0 until cols).map { ci ->
         val len = t.rows.maxOf { r -> r.getOrNull(ci)?.replace("**", "")?.replace("`", "")?.length ?: 0 }
@@ -230,7 +280,7 @@ private fun TableView(t: MdBlock.Table, colors: LookColors) {
                     ) {
                         for (ci in 0 until cols) {
                             Text(
-                                inlineMarkdown(row.getOrNull(ci).orEmpty(), colors),
+                                inlineMarkdown(row.getOrNull(ci).orEmpty(), colors, onLink),
                                 color = c(colors.fg), fontSize = 13.5.sp, lineHeight = 19.sp,
                                 fontWeight = if (isHead) FontWeight.Bold else null,
                                 modifier = Modifier.width(widths[ci].dp).fillMaxHeight().padding(horizontal = 8.dp, vertical = 6.dp),
@@ -265,21 +315,23 @@ fun MarkdownText(text: String, colors: LookColors, modifier: Modifier = Modifier
     // Every picture of this reply, so the viewer can swipe between them.
     val pictures = remember(blocks) { blocks.filterIsInstance<MdBlock.Image>().map { it.path } }
     val fg = c(colors.fg)
+    val ctx = LocalContext.current
+    val onLink = remember(ctx) { LinkInteractionListener { link -> (link as? LinkAnnotation.Url)?.let { openChatLink(ctx, it.url) } } }
     Column(modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
         blocks.forEach { b ->
             when (b) {
-                is MdBlock.Para -> Text(inlineMarkdown(b.text, colors), color = fg, fontSize = 14.5.sp, lineHeight = 21.sp)
+                is MdBlock.Para -> Text(inlineMarkdown(b.text, colors, onLink), color = fg, fontSize = 14.5.sp, lineHeight = 21.sp)
                 is MdBlock.Heading -> Text(
-                    inlineMarkdown(b.text, colors), color = fg, fontWeight = FontWeight.Bold,
+                    inlineMarkdown(b.text, colors, onLink), color = fg, fontWeight = FontWeight.Bold,
                     fontSize = when (b.level) { 1 -> 18.sp; 2 -> 16.5.sp; else -> 15.sp },
                 )
                 is MdBlock.Bullet -> Row(Modifier.padding(start = (b.indent * 14).dp)) {
                     Text(b.marker, color = c(colors.dim), fontSize = 14.5.sp, modifier = Modifier.width(if (b.marker == "•") 14.dp else 22.dp))
-                    Text(inlineMarkdown(b.text, colors), color = fg, fontSize = 14.5.sp, lineHeight = 21.sp)
+                    Text(inlineMarkdown(b.text, colors, onLink), color = fg, fontSize = 14.5.sp, lineHeight = 21.sp)
                 }
                 is MdBlock.Quote -> Row(Modifier.height(IntrinsicSize.Min)) {
                     Box(Modifier.width(3.dp).fillMaxHeight().background(c(colors.line)))
-                    Text(inlineMarkdown(b.text, colors), color = c(colors.dim), fontSize = 14.5.sp, modifier = Modifier.padding(start = 8.dp))
+                    Text(inlineMarkdown(b.text, colors, onLink), color = c(colors.dim), fontSize = 14.5.sp, modifier = Modifier.padding(start = 8.dp))
                 }
                 is MdBlock.Code -> Box(
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(9.dp)).background(c(colors.panel2))
@@ -287,7 +339,7 @@ fun MarkdownText(text: String, colors: LookColors, modifier: Modifier = Modifier
                 ) { Text(b.text, color = fg, fontFamily = Mono, fontSize = 12.5.sp, lineHeight = 18.sp, softWrap = false) }
                 MdBlock.Rule -> Box(Modifier.fillMaxWidth().padding(vertical = 4.dp).background(c(colors.line)).padding(top = 1.dp))
                 is MdBlock.Image -> ChatImageFromPath(b.path, b.alt, colors, pictures)
-                is MdBlock.Table -> TableView(b, colors)
+                is MdBlock.Table -> TableView(b, colors, onLink)
             }
         }
     }
