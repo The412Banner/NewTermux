@@ -32,6 +32,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -169,6 +170,29 @@ private fun ThemePickerScreen(onBack: () -> Unit) {
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+            }
+
+            item(span = { GridItemSpan(maxLineSpan) }) { SectionHeader("Extra Keys") }
+
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .clickable {
+                            context.startActivity(android.content.Intent(context, ExtraKeysEditorActivity::class.java))
+                        }
+                        // Same inset as the Layout rows above, so the two sections line up; the
+                        // height and text sizes of a Settings row.
+                        // Less space above, so the row sits close to its header.
+                        .padding(start = 4.dp, end = 4.dp, top = 6.dp, bottom = 14.dp),
+                ) {
+                    Text("Customize extra keys", style = MaterialTheme.typography.bodyLarge)
+                    Text(
+                        "Keys, macros, popups and label style of the extra keys",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
 
             item(span = { GridItemSpan(maxLineSpan) }) { SectionHeader("Terminal Theme") }
@@ -489,7 +513,7 @@ private fun CustomThemeEditorDialog(
                 }
             }
         },
-        confirmButton = { TextButton(onClick = { onApply(colorMap.toMap()) }) { Text("Apply") } },
+        confirmButton = { Button(onClick = { onApply(colorMap.toMap()) }) { Text("Apply") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
 }
