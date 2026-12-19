@@ -26,6 +26,8 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -40,6 +42,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -71,6 +74,7 @@ import com.newtermux.deck.DeckBridge
 import com.newtermux.features.ColorPickerDialog
 import com.newtermux.features.NewTermuxColorTheme
 import com.newtermux.features.NewTermuxSettings
+import com.newtermux.features.ExtraKeysThemeColors
 import com.newtermux.features.NewTermuxTheme
 
 /**
@@ -183,6 +187,32 @@ private fun ThemePickerScreen(onBack: () -> Unit) {
                         activeTheme = key
                     },
                 )
+            }
+
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                var keysFollow by remember { mutableStateOf(ExtraKeysThemeColors.isEnabled(context)) }
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .toggleable(value = keysFollow, role = Role.Switch) {
+                            keysFollow = it
+                            ExtraKeysThemeColors.setEnabled(context, it)
+                        }
+                        // Same inset as the rows above, so the section lines up.
+                        .padding(horizontal = 4.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Use terminal colors for extra keys", style = MaterialTheme.typography.bodyLarge)
+                        Text(
+                            "Key labels use the theme's text color, and active keys the accent color",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    Switch(checked = keysFollow, onCheckedChange = null)
+                }
             }
 
             item(span = { GridItemSpan(maxLineSpan) }) { SectionHeader("Accent Color") }

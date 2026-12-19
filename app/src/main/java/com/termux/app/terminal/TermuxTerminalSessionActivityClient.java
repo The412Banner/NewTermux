@@ -578,6 +578,8 @@ public class TermuxTerminalSessionActivityClient extends TermuxTerminalSessionCl
             mActivity.getWindow().getDecorView().setBackgroundColor(session.getEmulator().mColors.mCurrentColors[TextStyle.COLOR_INDEX_BACKGROUND]);
             if (mActivity.getModernHost() != null) mActivity.getModernHost().applyWindowBackground();
         }
+        // The extra keys follow the terminal theme too (see ExtraKeysThemeColors).
+        mActivity.applyExtraKeysColors();
     }
 
 }
