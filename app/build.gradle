@@ -46,7 +46,7 @@ android {
         minSdkVersion project.properties.minSdkVersion.toInteger()
         targetSdkVersion project.properties.targetSdkVersion.toInteger()
         versionCode 35
-        versionName "2.2.0"
+        versionName "2.4.0"
 
         if (appVersionName) versionName = appVersionName
         validateVersionName(versionName)
