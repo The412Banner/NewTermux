@@ -1,5 +1,12 @@
 # NewTermux Progress Log
 
+## 2026-12-20 — Release build test: shrunk APK, same key (feature/release-build, building, NOT device-tested)
+- **Why:** user asked how to make NewTermux smaller/faster/leaner. Audit on the Odin 3 Portal (installed 2.4.0+5081a4c): every GitHub release ships the DEBUG build (no R8, DEBUGGABLE flag); base.apk 54.8 MB with ~70 MB unpacked dex in 18 files (classes.dex 41.6 MB); oat 67 MB; libtermux-bootstrap.so 30.5 MB (also extracted to lib/ = on disk twice); dumpsys meminfo in the chat screen TOTAL PSS 335 MB (native heap 106 MB cause unknown, Java heap 124 MB with 98 MB free). User 22:2x EST: "build it to test in the morning on a new branch off main and stage the apk".
+- **Built:** b50e6d00 off main cfc3f10b: release build type signed with the existing debug key (testkey_untrusted.jks, cert b6da0148 expected) so it installs over current installs and keeps data; proguard keeps all com.termux.** + com.newtermux.** (local-socket.cpp FindClass JniResult + GetFieldID, plugins/intents by name), R8 shrinks library code only (proguard-android.txt = no optimize pass); CI Build workflow also runs assembleRelease (apt-android-7, split APKs) and uploads release arm64-v8a + universal; workflow_dispatch added.
+- **Trade-off to tell the user:** a non-debug build turns off `adb shell run-as com.termux` (our root tools do not use it).
+- **CI:** Build 50721308000 (headSha b50e6d00) running.
+- **Resume:** worktree /root/src/NewTermux-wt/release-build. After CI: fastdl artifact, check dex size/count, debuggable flag off, cert == installed, stage /sdcard/Download/NewTermux-release-build-<sha8>.apk with sha256 host + device. Install = ask the user. Morning compare: APK size, oat size, start time, dumpsys meminfo vs numbers above.
+
 ## 2026-12-19 — Chat: tappable links (MERGED main, user-tested Odin, not released)
 - **Why:** user (Odin 3 Portal, screenshot of a reply with a "Sources:" line): links shown in chat can't be tapped.
 - **Cause (main 359319f):** Markdown.kt inlineMarkdown() styled [text](url) blue + underlined but dropped the address (no link annotation); bare https:// addresses were not detected at all.
