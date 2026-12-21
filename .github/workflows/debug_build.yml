@@ -10,6 +10,7 @@ on:
   pull_request:
     branches:
       - main
+  workflow_dispatch:
 
 jobs:
   build:
@@ -133,3 +134,42 @@ jobs:
           path: |
             ${{ env.APK_DIR_PATH }}/${{ env.APK_BASENAME_PREFIX }}_sha256sums
             ${{ env.APK_DIR_PATH }}/output-metadata.json
+
+      - name: Build release APKs (shrunk, same signing key)
+        if: ${{ matrix.package_variant == 'apt-android-7' }}
+        shell: bash {0}
+        env:
+          PACKAGE_VARIANT: ${{ matrix.package_variant }}
+        run: |
+          REL_TAG="${APK_VERSION_TAG/-github-debug/-github-release}"
+          export TERMUX_APP_VERSION_NAME="$(printf '%s' "$APK_VERSION_TAG" | sed -E 's/^v//; s/-apt-android.*$//')"
+          export TERMUX_APK_VERSION_TAG="$REL_TAG"
+          export TERMUX_PACKAGE_VARIANT="$PACKAGE_VARIANT"
+          export TERMUX_SPLIT_APKS_FOR_RELEASE_BUILDS=1
+          ./gradlew assembleRelease || exit 1
+          REL_DIR=./app/build/outputs/apk/release
+          ls -l "$REL_DIR"
+          test -f "$REL_DIR/termux-app_${REL_TAG}_arm64-v8a.apk" || exit 1
+          (cd "$REL_DIR"; sha256sum *.apk > "termux-app_${REL_TAG}_sha256sums")
+          echo "REL_DIR=$REL_DIR" >> $GITHUB_ENV
+          echo "REL_PREFIX=termux-app_${REL_TAG}" >> $GITHUB_ENV
+
+      - name: Attach release arm64-v8a APK file
+        if: ${{ matrix.package_variant == 'apt-android-7' }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: ${{ env.REL_PREFIX }}_arm64-v8a
+          path: |
+            ${{ env.REL_DIR }}/${{ env.REL_PREFIX }}_arm64-v8a.apk
+            ${{ env.REL_DIR }}/${{ env.REL_PREFIX }}_sha256sums
+            ${{ env.REL_DIR }}/output-metadata.json
+            app/build/outputs/mapping/release/usage.txt
+
+      - name: Attach release universal APK file
+        if: ${{ matrix.package_variant == 'apt-android-7' }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: ${{ env.REL_PREFIX }}_universal
+          path: |
+            ${{ env.REL_DIR }}/${{ env.REL_PREFIX }}_universal.apk
+            ${{ env.REL_DIR }}/output-metadata.json

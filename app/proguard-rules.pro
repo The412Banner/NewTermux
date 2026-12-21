@@ -10,3 +10,9 @@
 -dontobfuscate
 #-renamesourcefileattribute SourceFile
 #-keepattributes SourceFile,LineNumberTable
+
+# Keep all app code: native code looks up JniResult and other classes by name,
+# and plugins/intents reach classes by name. Only library code gets shrunk.
+-keep class com.termux.** { *; }
+-keep class com.newtermux.** { *; }
+-keepattributes SourceFile,LineNumberTable

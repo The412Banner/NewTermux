@@ -91,6 +91,8 @@ android {
 
     buildTypes {
         release {
+            // Same key as debug so release builds install over existing debug installs.
+            signingConfig signingConfigs.debug
             minifyEnabled true
             shrinkResources false // Reproducible builds
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
