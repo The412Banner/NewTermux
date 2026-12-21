@@ -1,6 +1,6 @@
 # NewTermux Progress Log
 
-## 2026-12-21 — Releases ship the shrunk release build (feature/release-recipe, CI running, NOT released)
+## 2026-12-21 — Releases ship the shrunk release build (feature/release-recipe, dry run GREEN, not merged, NOT released)
 - **Why:** user "yes" (~11:0x EST) to: next release publishes the release build under the old file name so every in-app updater finds it, and the updater learns the new name too. Release build itself = 2026-12-20 entry below (merged main 8059a3f1).
 - **Facts checked:** release.yml ran `assembleDebug assembleDemo` and uploaded apk/debug + apk/demo; v2.4.0 assets = termux-app_apt-android-7-debug_{arm64-v8a,armeabi-v7a,universal,x86,x86_64}.apk + 5 demo APKs; UpdateManager.pickAsset only matched "termux-app_<variant>-debug_<abi>.apk". attach_debug_apks_to_release.yml is active but last ran 04-26 (v1.5.5, failed); releases made with GITHUB_TOKEN do not trigger it.
 - **Built:** 5c4a2809: release.yml = `assembleRelease assembleDemo` with TERMUX_SPLIT_APKS_FOR_RELEASE_BUILDS=1; app APKs copied to upload/termux-app_apt-android-7-debug_<abi>.apk (old names), demo APKs as before; job fails if any app APK is debuggable (aapt badging); sha256 printed; new workflow_dispatch input dry_run = artifact only, release step skipped. UpdateManager: tries -release_ names first, then -debug_ (demo unchanged).
@@ -8,7 +8,8 @@
 - **Fix:** 273ed54c app/build.gradle: buildNdkBuild* tasks dependOn downloadBootstraps.
 - **CI round 2:** Build 50847044023 GREEN; dry run 50847060990 FAILED later: zip fix worked (downloadBootstraps ran before buildNdkBuildRelease), new failure :app:packageDemo IncrementalSplitterRunnable x2. Round 3 with --stacktrace (8d9ef223, run 50848566114): ROOT CAUSE java.lang.OutOfMemoryError: Java heap space (zipflinger BytesSource) = 2 GB daemon heap (gradle.properties) too small for R8 release + 5 parallel demo split packagings in one invocation.
 - **Fix:** cc20440d release.yml passes -Dorg.gradle.jvmargs=-Xmx4g (release only; gradle.properties unchanged for device builds).
-- **CI round 4:** dry run 50849752811 (headSha cc20440d) running. Still no release/tag created by any dry run (checked after rounds 1-2).
+- **CI round 4:** dry run 50849752811 (headSha cc20440d) GREEN; only "Upload to Release" skipped (as meant). Artifact release-dry-run checked on the Odin host: same 10 names as v2.4.0; termux-app_apt-android-7-debug_arm64-v8a.apk 36.7 MB, sha256 50eb1770..., com.termux vc 35 / 2.4.0, NOT debuggable, 2 dex, cert b6da0148 (== installed); universal 123 MB (was 141); demo APKs unchanged (debuggable demo as before, cert b6da0148). No release/tag created by any of the 4 dry runs (latest still v2.4.0, 0 dryrun tags).
+- **Not provable before a real release:** the updater offering the next release to 2.4.0 installs (name match by code), the new -release_ preference. Merge = user word.
 - **Resume:** worktree /root/src/NewTermux-wt/release-recipe. After CI: check dry-run artifact names, not debuggable, cert b6da0148, sizes; then merge = user word. Updater path itself only provable at the next real release.
 
 ## 2026-12-20 — Release build test: shrunk APK, same key (MERGED main, installed Odin, not released)
