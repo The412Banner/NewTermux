@@ -9,6 +9,10 @@ on:
         description: 'Tag to release'
         required: true
         default: 'v1.6.0'
+      dry_run:
+        description: 'Build and check only, upload as artifact, no release'
+        type: boolean
+        default: false
 
 jobs:
   build-apk:
@@ -29,16 +33,46 @@ jobs:
           distribution: 'temurin'
 
       - name: Build APKs
+        env:
+          TERMUX_SPLIT_APKS_FOR_RELEASE_BUILDS: '1'
         run: |
           chmod +x ./gradlew
-          ./gradlew assembleDebug assembleDemo
+          ./gradlew assembleRelease assembleDemo
+
+      # The app is the shrunk release build (same signing key as before). It is published
+      # under the old "-debug_" file names so the in-app updater of 2.4.0 and older finds it.
+      - name: Name APKs for the in-app updater
+        run: |
+          set -e
+          mkdir -p upload
+          for abi in arm64-v8a armeabi-v7a x86_64 x86 universal; do
+            src="app/build/outputs/apk/release/termux-app_apt-android-7-release_${abi}.apk"
+            test -f "$src" || { echo "missing $src"; ls app/build/outputs/apk/release; exit 1; }
+            cp "$src" "upload/termux-app_apt-android-7-debug_${abi}.apk"
+          done
+          cp app/build/outputs/apk/demo/*.apk upload/
+          AAPT="$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)aapt"
+          for f in upload/termux-app_*.apk; do
+            if "$AAPT" dump badging "$f" | grep -q application-debuggable; then
+              echo "$f is debuggable"; exit 1
+            fi
+          done
+          "$AAPT" dump badging upload/termux-app_apt-android-7-debug_arm64-v8a.apk | head -1
+          (cd upload; sha256sum *.apk)
+
+      - name: Upload APKs as artifact (dry run)
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: release-dry-run
+          path: upload/*.apk
 
       - name: Upload to Release
+        if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.dry_run) }}
         uses: softprops/action-gh-release@v3
         with:
           files: |
-            app/build/outputs/apk/debug/*.apk
-            app/build/outputs/apk/demo/*.apk
+            upload/*.apk
           tag_name: ${{ github.event.inputs.tag || github.ref_name }}
           prerelease: ${{ contains(github.ref_name, '-pre') }}
           generate_release_notes: true
