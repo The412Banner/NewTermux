@@ -37,7 +37,7 @@ jobs:
           TERMUX_SPLIT_APKS_FOR_RELEASE_BUILDS: '1'
         run: |
           chmod +x ./gradlew
-          ./gradlew assembleRelease assembleDemo
+          ./gradlew --stacktrace assembleRelease assembleDemo
 
       # The app is the shrunk release build (same signing key as before). It is published
       # under the old "-debug_" file names so the in-app updater of 2.4.0 and older finds it.
