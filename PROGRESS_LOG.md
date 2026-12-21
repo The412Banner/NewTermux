@@ -4,7 +4,9 @@
 - **Why:** user "yes" (~11:0x EST) to: next release publishes the release build under the old file name so every in-app updater finds it, and the updater learns the new name too. Release build itself = 2026-12-20 entry below (merged main 8059a3f1).
 - **Facts checked:** release.yml ran `assembleDebug assembleDemo` and uploaded apk/debug + apk/demo; v2.4.0 assets = termux-app_apt-android-7-debug_{arm64-v8a,armeabi-v7a,universal,x86,x86_64}.apk + 5 demo APKs; UpdateManager.pickAsset only matched "termux-app_<variant>-debug_<abi>.apk". attach_debug_apks_to_release.yml is active but last ran 04-26 (v1.5.5, failed); releases made with GITHUB_TOKEN do not trigger it.
 - **Built:** 5c4a2809: release.yml = `assembleRelease assembleDemo` with TERMUX_SPLIT_APKS_FOR_RELEASE_BUILDS=1; app APKs copied to upload/termux-app_apt-android-7-debug_<abi>.apk (old names), demo APKs as before; job fails if any app APK is debuggable (aapt badging); sha256 printed; new workflow_dispatch input dry_run = artifact only, release step skipped. UpdateManager: tries -release_ names first, then -debug_ (demo unchanged).
-- **CI:** dry run release.yml 50845613437 + Build 50845585645 (both headSha 5c4a2809) running.
+- **CI round 1:** Build 50845585645 GREEN (updater change compiles); release dry run 50845613437 FAILED at Build APKs: `termux-bootstrap-zip.S: Could not find incbin file 'bootstrap-aarch64.zip'` (clean assembleRelease ran the NDK build before downloadBootstraps; only javaCompile depended on it; old recipe/Build job hid it because assembleDebug ran first). No release/tag created (checked: latest still v2.4.0, no dryrun tag).
+- **Fix:** 273ed54c app/build.gradle: buildNdkBuild* tasks dependOn downloadBootstraps.
+- **CI round 2:** release dry run 50847060990 + Build 50847044023 (headSha 273ed54c) running.
 - **Resume:** worktree /root/src/NewTermux-wt/release-recipe. After CI: check dry-run artifact names, not debuggable, cert b6da0148, sizes; then merge = user word. Updater path itself only provable at the next real release.
 
 ## 2026-12-20 — Release build test: shrunk APK, same key (MERGED main, installed Odin, not released)
