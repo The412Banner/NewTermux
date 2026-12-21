@@ -6,7 +6,9 @@
 - **Built:** 5c4a2809: release.yml = `assembleRelease assembleDemo` with TERMUX_SPLIT_APKS_FOR_RELEASE_BUILDS=1; app APKs copied to upload/termux-app_apt-android-7-debug_<abi>.apk (old names), demo APKs as before; job fails if any app APK is debuggable (aapt badging); sha256 printed; new workflow_dispatch input dry_run = artifact only, release step skipped. UpdateManager: tries -release_ names first, then -debug_ (demo unchanged).
 - **CI round 1:** Build 50845585645 GREEN (updater change compiles); release dry run 50845613437 FAILED at Build APKs: `termux-bootstrap-zip.S: Could not find incbin file 'bootstrap-aarch64.zip'` (clean assembleRelease ran the NDK build before downloadBootstraps; only javaCompile depended on it; old recipe/Build job hid it because assembleDebug ran first). No release/tag created (checked: latest still v2.4.0, no dryrun tag).
 - **Fix:** 273ed54c app/build.gradle: buildNdkBuild* tasks dependOn downloadBootstraps.
-- **CI round 2:** release dry run 50847060990 + Build 50847044023 (headSha 273ed54c) running.
+- **CI round 2:** Build 50847044023 GREEN; dry run 50847060990 FAILED later: zip fix worked (downloadBootstraps ran before buildNdkBuildRelease), new failure :app:packageDemo IncrementalSplitterRunnable x2. Round 3 with --stacktrace (8d9ef223, run 50848566114): ROOT CAUSE java.lang.OutOfMemoryError: Java heap space (zipflinger BytesSource) = 2 GB daemon heap (gradle.properties) too small for R8 release + 5 parallel demo split packagings in one invocation.
+- **Fix:** cc20440d release.yml passes -Dorg.gradle.jvmargs=-Xmx4g (release only; gradle.properties unchanged for device builds).
+- **CI round 4:** dry run 50849752811 (headSha cc20440d) running. Still no release/tag created by any dry run (checked after rounds 1-2).
 - **Resume:** worktree /root/src/NewTermux-wt/release-recipe. After CI: check dry-run artifact names, not debuggable, cert b6da0148, sizes; then merge = user word. Updater path itself only provable at the next real release.
 
 ## 2026-12-20 — Release build test: shrunk APK, same key (MERGED main, installed Odin, not released)
