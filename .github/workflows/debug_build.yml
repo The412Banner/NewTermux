@@ -30,6 +30,10 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
+      - name: Chat log tests
+        if: matrix.package_variant == 'apt-android-7'
+        run: ./gradlew :app:testDebugUnitTest --tests 'com.newtermux.chat.*'
+
       - name: Build APKs
         shell: bash {0}
         env:
