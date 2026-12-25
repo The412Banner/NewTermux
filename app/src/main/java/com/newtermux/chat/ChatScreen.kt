@@ -141,6 +141,7 @@ import java.io.File
 
 @Composable
 fun ChatScreen(chat: ChatSession, colors: LookColors, host: ModernHost) {
+    LaunchedEffect(chat) { chat.startReader() }
     var confirmTerminal by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf(false) }
@@ -216,6 +217,13 @@ fun ChatScreen(chat: ChatSession, colors: LookColors, host: ModernHost) {
             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
+            if (chat.items.isEmpty() && !chat.loaded) {
+                item(key = "loading") {
+                    Box(Modifier.fillMaxWidth().padding(top = 48.dp), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator(Modifier.size(28.dp), color = c(colors.accent), strokeWidth = 2.dp)
+                    }
+                }
+            }
             if (chat.items.isEmpty() && chat.loaded) {
                 item(key = "empty") {
                     Column(Modifier.fillMaxWidth().padding(top = 48.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -335,7 +343,7 @@ private fun UserBubble(item: UserItem, colors: LookColors, onCancel: () -> Unit)
                     }
                     if (open >= 0 && item.fullImages.isNotEmpty()) {
                         FullScreenGallery(
-                            item.fullImages.mapIndexed { i, d -> ViewerPicture(item.thumbs.getOrNull(i)?.asImageBitmap(), { ChatMedia.base64Bytes(d) }, "photo.jpg") },
+                            item.fullImages.mapIndexed { i, d -> ViewerPicture(item.thumbs.getOrNull(i)?.asImageBitmap(), { ChatMedia.fileBytes(d) }, "photo.jpg") },
                             start = open,
                         ) { open = -1 }
                     }

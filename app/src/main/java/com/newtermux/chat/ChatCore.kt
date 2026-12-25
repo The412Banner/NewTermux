@@ -21,7 +21,15 @@ import java.io.File
 import java.io.FileOutputStream
 import java.io.RandomAccessFile
 import java.util.UUID
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
+import java.util.concurrent.Semaphore
+
+/** Only one chat reads its history at a time. */
+private val loading = Semaphore(1, true)
+
+/** Logs bigger than this are swapped for a light copy when the chat is opened (bytes). */
+private const val SLIM_FROM = 8L * 1024 * 1024
 
 private const val LOG_TAG = "NT_CHAT"
 
@@ -37,7 +45,7 @@ class UserItem(
     val imageCount: Int = 0,
     /** Small previews of attached images (only for messages sent in this app run). */
     val thumbs: List<android.graphics.Bitmap> = emptyList(),
-    /** The attached images themselves (base64), for the full-screen viewer; same run only. */
+    /** Files with the attached images themselves, for the full-screen viewer; same run only. */
     val fullImages: List<String> = emptyList(),
     /** Attached videos (same run only); their still frames are in the image count. */
     val videos: List<ChatVideo> = emptyList(),
@@ -255,7 +263,7 @@ class ToolItem(override val key: String, name: String) : ChatItem() {
     var isError by mutableStateOf(false)
     var done by mutableStateOf(false)
     var steps by mutableIntStateOf(0)
-    /** Base64 images in the tool result (e.g. a screenshot Claude read), shown as previews. */
+    /** Files with the images in the tool result (e.g. a screenshot Claude read), shown as previews. */
     var images by mutableStateOf<List<String>>(emptyList())
     /** Permission question for exactly this call, shown inside the card. */
     var ask by mutableStateOf<AskItem?>(null)
@@ -343,6 +351,10 @@ class ChatSession(val id: String, val dir: File, private val app: Context) {
     private val outFile = File(dir, "out.jsonl")
     private val inFile = File(dir, "in.jsonl")
     private val metaFile = File(dir, "meta.json")
+    private val picsDir = File(dir, "pics")
+    private val log = ChatLog(picsDir)
+    /** Held while Claude is being started and while out.jsonl is swapped for a light copy: never both. */
+    private val startLock = Any()
     private val main = Handler(Looper.getMainLooper())
     private val io = Executors.newSingleThreadExecutor()
     @Volatile private var stopped = false
@@ -360,6 +372,7 @@ class ChatSession(val id: String, val dir: File, private val app: Context) {
     private var msgTokens = 0
     private var doneTokens = 0
     private var counter = 0
+    private val afterLoad = ArrayList<() -> Unit>()
     private var interruptRequested = false
 
     fun loadMeta() {
@@ -375,6 +388,7 @@ class ChatSession(val id: String, val dir: File, private val app: Context) {
             created = o.optLong("created", created)
             claudeSessionId = o.optString("sessionId").ifEmpty { null }
         }
+        lastActivity = outFile.lastModified()
     }
 
     fun saveMeta() {
@@ -390,11 +404,24 @@ class ChatSession(val id: String, val dir: File, private val app: Context) {
     fun send(text: String, images: List<ChatImage> = emptyList(), videos: List<ChatVideo> = emptyList()) {
         val t = text.trim()
         if (t.isEmpty() && images.isEmpty() && videos.isEmpty()) return
+        if (!loaded) {
+            // Its history comes first; the message follows as soon as that is in.
+            afterLoad.add { send(text, images, videos) }
+            startReader()
+            return
+        }
         val first = items.none { it is UserItem }
         // A video goes to Claude as a line with its path plus its still frames as images.
         val full = (listOf(t) + videos.map { it.line() }).filter { it.isNotEmpty() }.joinToString("\n")
         val sent = images + videos.flatMap { it.frames }
-        val item = UserItem("u${System.nanoTime()}", full, sent.size, images.map { it.thumb }, images.map { it.base64 }, videos)
+        val names = images.indices.map { "sent-${System.nanoTime()}-$it.img" }
+        if (images.isNotEmpty()) io.execute {
+            picsDir.mkdirs()
+            images.forEachIndexed { i, img ->
+                runCatching { File(picsDir, names[i]).writeBytes(android.util.Base64.decode(img.base64, android.util.Base64.DEFAULT)) }
+            }
+        }
+        val item = UserItem("u${System.nanoTime()}", full, sent.size, images.map { it.thumb }, names.map { File(picsDir, it).path }, videos)
         items.add(item)
         if (first && isDefaultName(name)) {
             titleFrom(t)?.let {
@@ -637,10 +664,12 @@ class ChatSession(val id: String, val dir: File, private val app: Context) {
     }
 
     private fun startRunner(lines: List<String>) {
-        val offset = if (inFile.exists()) inFile.length() else 0L
-        lines.forEach { append(it) }
-        val ok = runCatching { ChatRunner.launch(app, this, offset) }
-            .onFailure { Logger.logStackTraceWithMessage(LOG_TAG, "runner start failed", it) }.isSuccess
+        val ok = synchronized(startLock) {
+            val offset = if (inFile.exists()) inFile.length() else 0L
+            lines.forEach { append(it) }
+            runCatching { ChatRunner.launch(app, this, offset) }
+                .onFailure { Logger.logStackTraceWithMessage(LOG_TAG, "runner start failed", it) }.isSuccess
+        }
         main.post {
             if (ok) running = true
             else {
@@ -664,6 +693,11 @@ class ChatSession(val id: String, val dir: File, private val app: Context) {
     fun claudeArgsResume(): String? = claudeSessionId
 
     // ------------------------------------------------------------------ output
+
+    /** Chats with a running Claude or waiting messages load at once, the others when they are opened. */
+    fun loadIfNeeded() {
+        if (queueFile.exists() || isRunnerAlive()) startReader()
+    }
 
     fun startReader() {
         if (reader != null) return
@@ -689,62 +723,138 @@ class ChatSession(val id: String, val dir: File, private val app: Context) {
     }
 
     private fun readerLoop() {
-        readAnswered()
-        var offset = 0L
+        // One chat's history at a time, so several long chats never load together.
+        try {
+            loading.acquire()
+        } catch (e: InterruptedException) {
+            return
+        }
         var bulk = true
-        val partial = ByteArrayOutputStream()
-        val buf = ByteArray(64 * 1024)
-        while (!stopped) {
-            try {
-                val len = outFile.length()
-                if (len < offset) {
-                    offset = 0
-                    partial.reset()
-                }
-                if (len > offset) {
-                    val batch = ArrayList<JSONObject>()
-                    RandomAccessFile(outFile, "r").use { raf ->
-                        raf.seek(offset)
-                        while (true) {
-                            val n = raf.read(buf)
-                            if (n <= 0) break
-                            offset += n
-                            var start = 0
-                            for (i in 0 until n) {
-                                if (buf[i] == '\n'.code.toByte()) {
-                                    partial.write(buf, start, i - start)
-                                    val line = partial.toString("UTF-8")
-                                    partial.reset()
-                                    start = i + 1
-                                    if (bulk && line.startsWith("{\"type\":\"stream_event\"")) continue
-                                    if (line.isBlank()) continue
-                                    runCatching { batch.add(JSONObject(line)) }
+        try {
+            slimIfBig()
+            readAnswered()
+            var offset = 0L
+            val lines = ChatLog.Line()
+            val buf = ByteArray(64 * 1024)
+            var batch = ArrayList<JSONObject>()
+            var batchBytes = 0
+            fun hand() {
+                if (batch.isEmpty()) return
+                val part = batch
+                batch = ArrayList()
+                batchBytes = 0
+                val live = !bulk
+                onMain { part.forEach { runCatching { handle(it, live) }.onFailure { e -> Logger.logStackTraceWithMessage(LOG_TAG, "event", e) } } }
+            }
+            while (!stopped) {
+                try {
+                    val len = outFile.length()
+                    if (len < offset) {
+                        // The file was replaced: start over instead of adding everything a second time.
+                        offset = 0
+                        lines.reset()
+                        if (!bulk) {
+                            loading.acquire()
+                            bulk = true
+                        }
+                        onMain { forget() }
+                    }
+                    if (len > offset) {
+                        RandomAccessFile(outFile, "r").use { raf ->
+                            raf.seek(offset)
+                            while (!stopped) {
+                                val n = raf.read(buf)
+                                if (n <= 0) break
+                                offset += n
+                                lines.feed(buf, n) { line, size ->
+                                    if (bulk && ChatLog.skip(line, size)) return@feed
+                                    val text = String(line, 0, size, Charsets.UTF_8)
+                                    runCatching { JSONObject(text) }.getOrNull()?.let { log.light(it) }?.let { batch.add(it) }
+                                    batchBytes += size
+                                    // Hand over in small parts and wait, so the whole history is never in memory at once.
+                                    if (batch.size >= 200 || batchBytes > 1024 * 1024) hand()
                                 }
+                                lines.shrink()
                             }
-                            if (start < n) partial.write(buf, start, n - start)
+                        }
+                        hand()
+                    } else if (bulk) {
+                        bulk = false
+                        loading.release()
+                        val alive = isRunnerAlive()
+                        val saved = readQueueFile()
+                        onMain {
+                            finishLoad(alive)
+                            restoreQueue(saved)
+                            val waiting = afterLoad.toList()
+                            afterLoad.clear()
+                            waiting.forEach { it() }
                         }
                     }
-                    if (batch.isNotEmpty()) {
-                        val live = !bulk
-                        main.post { batch.forEach { handle(it, live) } }
-                    }
-                } else if (bulk) {
-                    bulk = false
-                    val alive = isRunnerAlive()
-                    val saved = readQueueFile()
-                    main.post {
-                        finishLoad(alive)
-                        restoreQueue(saved)
-                    }
+                    Thread.sleep(if (running || bulk) 90 else 400)
+                } catch (e: InterruptedException) {
+                    return
+                } catch (e: Exception) {
+                    Logger.logStackTraceWithMessage(LOG_TAG, "reader", e)
+                    try { Thread.sleep(1000) } catch (ie: InterruptedException) { return }
+                } catch (e: OutOfMemoryError) {
+                    // Give up what was just read, not the app; reading goes on behind it.
+                    batch = ArrayList()
+                    batchBytes = 0
+                    lines.reset()
+                    main.post { items.add(NoteItem("n${counter++}", "A part of this chat is too big to show.", true)) }
+                    try { Thread.sleep(1000) } catch (ie: InterruptedException) { return }
                 }
-                Thread.sleep(if (running || bulk) 90 else 400)
-            } catch (e: InterruptedException) {
-                return
+            }
+        } finally {
+            if (bulk) loading.release()
+        }
+    }
+
+    /** Runs [block] on the main thread and waits until it is done. */
+    private fun onMain(block: () -> Unit) {
+        val done = CountDownLatch(1)
+        main.post { try { block() } finally { done.countDown() } }
+        done.await()
+    }
+
+    /**
+     * Swaps a big log for a light copy with the same messages. Only while no Claude writes to it: a running one keeps
+     * writing to the old file.
+     */
+    private fun slimIfBig() {
+        if (outFile.length() < SLIM_FROM) return
+        synchronized(startLock) {
+            val before = outFile.length()
+            if (isRunnerAlive() || System.currentTimeMillis() - runnerStartedAt < 10_000 ||
+                System.currentTimeMillis() - outFile.lastModified() < 10_000) return
+            val tmp = File(dir, "out.jsonl.slim")
+            try {
+                log.slim(outFile, tmp)
+                // Not worth a swap, or something wrote to the log meanwhile.
+                if (tmp.length() in 1 until before * 3 / 4 && outFile.length() == before && !isRunnerAlive()) {
+                    val time = outFile.lastModified()
+                    if (tmp.renameTo(outFile)) outFile.setLastModified(time)
+                }
             } catch (e: Exception) {
-                Logger.logStackTraceWithMessage(LOG_TAG, "reader", e)
-                try { Thread.sleep(1000) } catch (ie: InterruptedException) { return }
+                Logger.logStackTraceWithMessage(LOG_TAG, "slim", e)
+            } catch (e: OutOfMemoryError) {
+                Logger.logErrorExtended(LOG_TAG, "slim: out of memory")
+            } finally {
+                tmp.delete()
             }
         }
+    }
+
+    /** Back to an empty chat, before its log is read again. */
+    private fun forget() {
+        items.clear()
+        liveText.clear()
+        toolsById.clear()
+        pendingUsers.clear()
+        currentGen = 0
+        lastCost = 0.0
+        loaded = false
     }
 
     private fun finishLoad(alive: Boolean) {
@@ -769,7 +879,7 @@ class ChatSession(val id: String, val dir: File, private val app: Context) {
     }
 
     private fun handle(o: JSONObject, live: Boolean) {
-        lastActivity = System.currentTimeMillis()
+        if (live) lastActivity = System.currentTimeMillis()
         when (o.optString("type")) {
             "rate_limit_event" -> ChatUsage.update(o)
             "nt_start" -> {
@@ -878,6 +988,8 @@ class ChatSession(val id: String, val dir: File, private val app: Context) {
                     val wanted = input.toString()
                     items.asReversed().firstOrNull { it is ToolItem && it.name == tool && it.ask == null && !it.done && it.input?.toString() == wanted } as ToolItem?
                 } else null
+                // An answered question no longer needs the whole call.
+                if (rid in answered) ChatLog.shorten(input)
                 if (owner != null) {
                     owner.ask = item as AskItem
                 } else {
@@ -929,7 +1041,7 @@ class ChatSession(val id: String, val dir: File, private val app: Context) {
             saveMeta()
         }
         when (kind) {
-            "initialize" -> ChatManager.updateCatalog(body)
+            "initialize" -> if (live || ChatManager.models.isEmpty()) ChatManager.updateCatalog(body)
             "decide_held_peer_message" -> {
                 val outcome = body.optString("outcome")
                 items.lastOrNull { it is HeldItem && it.state == "deciding" }?.let { h ->
@@ -1067,6 +1179,7 @@ class ChatSession(val id: String, val dir: File, private val app: Context) {
                     t.result = resultText(b.opt("content"))
                     t.images = resultImages(b.opt("content"))
                     t.isError = b.optBoolean("is_error")
+                    ChatLog.shorten(t.input)
                     t.done = true
                 }
                 "text" -> if (parent == null) userText = (userText ?: "") + b.optString("text")
@@ -1108,7 +1221,7 @@ class ChatSession(val id: String, val dir: File, private val app: Context) {
         for (i in 0 until arr.length()) {
             val b = arr.optJSONObject(i) ?: continue
             if (b.optString("type") == "image") {
-                b.optJSONObject("source")?.optString("data")?.takeIf { it.isNotEmpty() }?.let { out.add(it) }
+                b.optString("file").takeIf { it.isNotEmpty() }?.let { out.add(File(picsDir, it).path) }
             }
             if (out.size >= 4) break
         }
@@ -1285,7 +1398,7 @@ object ChatManager {
             .sortedBy { it.created }
             .forEach {
                 chats.add(it)
-                it.startReader()
+                it.loadIfNeeded()
             }
     }
 

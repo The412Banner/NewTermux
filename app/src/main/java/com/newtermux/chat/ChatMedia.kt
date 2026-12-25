@@ -2,7 +2,6 @@ package com.newtermux.chat
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import android.util.Base64
 import android.util.LruCache
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -211,8 +210,6 @@ object ChatMedia {
 
     fun fileBytes(path: String): ByteArray? = resolve(path)?.let { f -> runCatching { f.readBytes() }.getOrNull() }
 
-    fun base64Bytes(data: String): ByteArray? = runCatching { Base64.decode(data, Base64.DEFAULT) }.getOrNull()
-
     /** The picture in [bytes] at up to [maxEdge] px on its long edge, for zooming in the viewer. */
     fun decodeBytes(bytes: ByteArray, maxEdge: Int): Bitmap? = runCatching {
         val b = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -221,19 +218,6 @@ object ChatMedia {
         val o = BitmapFactory.Options().apply { inSampleSize = sampled(b.outWidth, b.outHeight, maxEdge) }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, o)
     }.getOrNull()
-
-    fun loadBase64(data: String, maxEdge: Int): Bitmap? {
-        val key = "b:${data.length}:${data.hashCode()}:$maxEdge"
-        cache.get(key)?.let { return it }
-        return runCatching {
-            val bytes = Base64.decode(data, Base64.DEFAULT)
-            val b = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, b)
-            if (b.outWidth <= 0) return null
-            val o = BitmapFactory.Options().apply { inSampleSize = sampled(b.outWidth, b.outHeight, maxEdge) }
-            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, o)
-        }.getOrNull()?.also { cache.put(key, it) }
-    }
 }
 
 /**
@@ -270,11 +254,11 @@ fun ChatImageFromPath(path: String, alt: String, colors: LookColors, gallery: Li
     }
 }
 
-/** Small preview of a base64 image (from a tool result or a sent message). Tap to view; [gallery] = its siblings. */
+/** Small preview of a picture file (from a tool result). Tap to view; [gallery] = its siblings. */
 @Composable
-fun ChatImageThumb(base64: String, size: Dp = 96.dp, gallery: List<String> = listOf(base64)) {
-    val bmp by produceState<ImageBitmap?>(null, base64.length, base64.hashCode()) {
-        value = withContext(Dispatchers.IO) { ChatMedia.loadBase64(base64, 1600)?.asImageBitmap() }
+fun ChatImageThumb(path: String, size: Dp = 96.dp, gallery: List<String> = listOf(path)) {
+    val bmp by produceState<ImageBitmap?>(null, path) {
+        value = withContext(Dispatchers.IO) { ChatMedia.loadFile(path, 1600)?.asImageBitmap() }
     }
     var full by remember { mutableStateOf(false) }
     val b = bmp ?: return
@@ -283,10 +267,10 @@ fun ChatImageThumb(base64: String, size: Dp = 96.dp, gallery: List<String> = lis
         modifier = Modifier.size(size).clip(RoundedCornerShape(10.dp)).clickable { full = true },
     )
     if (full) {
-        val pics = gallery.ifEmpty { listOf(base64) }
+        val pics = gallery.ifEmpty { listOf(path) }
         FullScreenGallery(
-            pics.map { d -> ViewerPicture(if (d === base64 || d == base64) b else null, { ChatMedia.base64Bytes(d) }, "image.jpg") },
-            start = pics.indexOf(base64).coerceAtLeast(0),
+            pics.map { p -> ViewerPicture(if (p == path) b else null, { ChatMedia.fileBytes(p) }, "image.jpg") },
+            start = pics.indexOf(path).coerceAtLeast(0),
         ) { full = false }
     }
 }
