@@ -233,6 +233,21 @@ public final class TerminalSession extends TerminalOutput {
 
     /** Finish this terminal session by sending SIGKILL to the shell. */
     public void finishIfRunning() {
+        boolean neverStarted;
+        synchronized (this) {
+            // The shell starts on the first updateSize(). Until then mShellPid is 0, and
+            // kill(0, SIGKILL) would kill our own process group, so mark the session finished instead.
+            neverStarted = mShellPid == 0;
+            if (neverStarted) {
+                mShellPid = -1;
+                mShellExitStatus = 0;
+            }
+        }
+        if (neverStarted) {
+            // No process will exit, so report the finish here as the exit handler would.
+            mClient.onSessionFinished(this);
+            return;
+        }
         if (isRunning()) {
             try {
                 Os.kill(mShellPid, OsConstants.SIGKILL);
