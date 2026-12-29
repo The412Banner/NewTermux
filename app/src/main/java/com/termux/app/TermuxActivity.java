@@ -1743,6 +1743,35 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
         "claude --dangerously-skip-permissions",
         "", "", ""
     };
+    // Where a drawer button runs its command, saved per button as btn_N_target.
+    private static final String DRAWER_TARGET_NEW     = "new";
+    private static final String DRAWER_TARGET_CURRENT = "current";
+    private static final String DRAWER_TARGET_ASK     = "ask";
+
+    /** Runs a drawer button's command in the current session, or in a new one named after the button. */
+    private void runDrawerCommand(String cmd, String label, boolean inCurrent) {
+        if (mTermuxTerminalSessionActivityClient == null) return;
+        TerminalSession current = getCurrentSession();
+        if (inCurrent && current != null && current.isRunning()) {
+            getDrawer().closeDrawers();
+            if (!cmd.isEmpty()) {
+                byte[] bytes = (cmd + "\n").getBytes();
+                current.write(bytes, 0, bytes.length);
+            }
+            return;
+        }
+        mTermuxTerminalSessionActivityClient.addNewSession(false, label);
+        if (!cmd.isEmpty()) {
+            final String finalCmd = cmd + "\n";
+            mTerminalView.post(() -> {
+                TerminalSession s = getCurrentSession();
+                if (s != null) {
+                    byte[] finalBytes = finalCmd.getBytes();
+                    s.write(finalBytes, 0, finalBytes.length);
+                }
+            });
+        }
+    }
 
     private void setupDrawerCommandButtons() {
         DeckBridge.notifyChanged(); // the deck recomposes after this rebuild (same frame)
@@ -1856,18 +1885,16 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
                 String n = prefs.getString("btn_" + (idx + 1) + "_name",
                     idx < DRAWER_BTN_DEFAULT_NAMES.length ? DRAWER_BTN_DEFAULT_NAMES[idx] : "");
                 String label = n.isEmpty() ? "Button " + (idx + 1) : n;
-                if (mTermuxTerminalSessionActivityClient != null) {
-                    mTermuxTerminalSessionActivityClient.addNewSession(false, label);
-                    if (!c.isEmpty()) {
-                        final String finalCmd = c + "\n";
-                        mTerminalView.post(() -> {
-                            TerminalSession s = getCurrentSession();
-                            if (s != null) {
-                                byte[] finalBytes = finalCmd.getBytes();
-                                s.write(finalBytes, 0, finalBytes.length);
-                            }
-                        });
-                    }
+                String target = prefs.getString("btn_" + (idx + 1) + "_target", DRAWER_TARGET_NEW);
+                if (DRAWER_TARGET_ASK.equals(target)) {
+                    new AlertDialog.Builder(this)
+                        .setTitle(label)
+                        .setItems(new String[]{"Run in New Session", "Run in Current Session"},
+                            (d, which) -> runDrawerCommand(c, label, which == 1))
+                        .setNegativeButton("Cancel", null)
+                        .show();
+                } else {
+                    runDrawerCommand(c, label, DRAWER_TARGET_CURRENT.equals(target));
                 }
             });
             btn.setOnLongClickListener(v -> {
@@ -1901,6 +1928,7 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
                     prefs.edit()
                         .remove("btn_" + cur + "_name")
                         .remove("btn_" + cur + "_cmd")
+                        .remove("btn_" + cur + "_target")
                         .putInt("btn_count", cur - 1)
                         .apply();
                     setupDrawerCommandButtons();
@@ -1915,6 +1943,7 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
         String defCmd  = idx < DRAWER_BTN_DEFAULT_CMDS.length  ? DRAWER_BTN_DEFAULT_CMDS[idx]  : "";
         String currentName = prefs.getString("btn_" + (idx + 1) + "_name", defName);
         String currentCmd  = prefs.getString("btn_" + (idx + 1) + "_cmd",  defCmd);
+        String currentTarget = prefs.getString("btn_" + (idx + 1) + "_target", DRAWER_TARGET_NEW);
 
         android.widget.LinearLayout layout = new android.widget.LinearLayout(this);
         layout.setOrientation(android.widget.LinearLayout.VERTICAL);
@@ -1931,15 +1960,39 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
         cmdField.setText(currentCmd);
         layout.addView(cmdField);
 
+        TextView targetLabel = new TextView(this);
+        targetLabel.setText("Run in");
+        targetLabel.setPadding(0, pad, 0, 0);
+        layout.addView(targetLabel);
+
+        android.widget.RadioGroup targetGroup = new android.widget.RadioGroup(this);
+        String[][] targets = {
+            {DRAWER_TARGET_NEW, "New session"},
+            {DRAWER_TARGET_CURRENT, "Current session"},
+            {DRAWER_TARGET_ASK, "Ask each time"},
+        };
+        for (String[] t : targets) {
+            android.widget.RadioButton rb = new android.widget.RadioButton(this);
+            rb.setId(View.generateViewId());
+            rb.setTag(t[0]);
+            rb.setText(t[1]);
+            targetGroup.addView(rb);
+            if (t[0].equals(currentTarget)) targetGroup.check(rb.getId());
+        }
+        layout.addView(targetGroup);
+
         new AlertDialog.Builder(this)
             .setTitle("Edit Button " + (idx + 1))
             .setView(layout)
             .setPositiveButton("Save", (d, w) -> {
                 String newName = nameField.getText().toString().trim();
                 String newCmd  = cmdField.getText().toString().trim();
+                View checked = targetGroup.findViewById(targetGroup.getCheckedRadioButtonId());
+                String newTarget = checked != null ? (String) checked.getTag() : DRAWER_TARGET_NEW;
                 prefs.edit()
                     .putString("btn_" + (idx + 1) + "_name", newName)
                     .putString("btn_" + (idx + 1) + "_cmd",  newCmd)
+                    .putString("btn_" + (idx + 1) + "_target", newTarget)
                     .apply();
                 setupDrawerCommandButtons();
             })
@@ -1947,6 +2000,7 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
                 prefs.edit()
                     .remove("btn_" + (idx + 1) + "_name")
                     .remove("btn_" + (idx + 1) + "_cmd")
+                    .remove("btn_" + (idx + 1) + "_target")
                     .apply();
                 setupDrawerCommandButtons();
             })
