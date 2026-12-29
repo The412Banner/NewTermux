@@ -454,6 +454,10 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
         boolean currentDrawerMode = com.newtermux.features.NewTermuxSettings.isExtraKeysInDrawer(this);
         if (sExtraKeysReloadRequested || currentDrawerMode != mExtraKeysInDrawerModeAtCreation) {
             sExtraKeysReloadRequested = false;
+            // The new activity is not bound to the service yet when it loads the colors, so a theme
+            // picked in the same visit has to reach the running sessions from here.
+            if (mTermuxTerminalSessionActivityClient != null)
+                mTermuxTerminalSessionActivityClient.checkForFontAndColors();
             recreate();
             return;
         }
