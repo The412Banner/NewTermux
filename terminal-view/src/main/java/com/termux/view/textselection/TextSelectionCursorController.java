@@ -168,6 +168,11 @@ public class TextSelectionCursorController implements CursorController {
             return;
         }
 
+        if (TextSelectionToolbar.isNeeded()) {
+            mActionMode = TextSelectionToolbar.start(terminalView, callback, this::getSelectionBounds);
+            return;
+        }
+
         //noinspection NewApi
         mActionMode = terminalView.startActionMode(new ActionMode.Callback2() {
             @Override
@@ -212,6 +217,15 @@ public class TextSelectionCursorController implements CursorController {
                 outRect.set(x1, top, x2, bottom);
             }
         }, ActionMode.TYPE_FLOATING);
+    }
+
+    /** The selection's place in the terminal view, including the handles below it. */
+    private void getSelectionBounds(Rect outRect) {
+        boolean oneLine = mSelY1 == mSelY2;
+        outRect.set(oneLine ? terminalView.getPointX(mSelX1) : 0,
+            terminalView.getPointY(mSelY1),
+            oneLine ? terminalView.getPointX(mSelX2 + 1) : terminalView.getWidth(),
+            terminalView.getPointY(mSelY2 + 1) + mHandleHeight);
     }
 
     @Override
