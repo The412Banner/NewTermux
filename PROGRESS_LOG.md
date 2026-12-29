@@ -1,5 +1,13 @@
 # NewTermux Progress Log
 
+## 2026-12-29 — Copy / Paste / More toolbar drawn by the app on Android 17+ (feature/own-selection-toolbar, device-tested, not merged, not released)
+- **Why:** #32 (ChaliceChore, Pixel, Android 17): the toolbar appeared in 5 of 18 long presses. NOT reproduced on a RedMagic 12 Pro (API 37, same system toolbar service, flag on): 72 of 72 fine on 2.4.0+f774b56.
+- **Built:** 4881dbf9: TextSelectionToolbar = an ActionMode with its own PopupWindow, used from SDK 37 (older versions unchanged; `setprop log.tag.NtOwnToolbar D` turns it on for testing). Selection code, menu items and actions unchanged.
+- **CI:** Build 52630126271 GREEN. arm64 release APK sha256 c32d2207.
+- **Device test (RedMagic 12 Pro, Android 17, 5:51 PM EST):** shown in every long press (still and moving finger), Copy, Paste (only listed with text on the clipboard), More, handle drag over two lines, Back (first closes the keyboard, then the selection); 0 crashes, no leaked windows.
+- **Installed:** also on the Pocket FIT (Android 14, toolbar code not active there, not tested there).
+- **Next:** link posted on #32; merge when the reporter confirms and the user says so.
+
 ## 2026-12-29 — Community PRs #26 #27 #29 #31 + release recipe (MERGED main, RELEASED in 2.5.0)
 - **Why:** open PRs and issues checked before the next release. All four PRs by ChaliceChore reviewed and taken in as merge commits.
 - **Built (fa87728c):** main 572869a7 + feature/release-recipe (releases ship the shrunk build) + #29 (closing a restored tab before it is shown killed the app) + #31 (drawer button: new / current / ask) + #26 (extra keys editor) + #27 (extra keys in terminal colors). On top: a button run in the current session sends \r (checked with a real Claude Code: \n leaves the text unsent); demo APKs out of releases and README (#30); rounded extra keys survive an app start and an editor save; a theme picked together with an editor save reaches the open sessions.
