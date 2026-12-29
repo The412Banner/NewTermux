@@ -7,7 +7,7 @@
 
 A personal fork of [Termux](https://termux.dev) with a modernized **Jetpack Compose** interface and an extended feature set — accent theming, terminal color themes, and built-in package, file and SSH managers. It installs under the `com.termux` package, so it's a **drop-in replacement** for stock Termux and stays fully compatible with the entire [Termux package ecosystem](https://github.com/termux/termux-packages).
 
-> **Latest stable:** `v1.6.0` — [**Download the APK →**](https://github.com/The412Banner/NewTermux/releases/latest)
+> **Latest stable:** `v2.5.0` — [**Download the APK →**](https://github.com/The412Banner/NewTermux/releases/latest)
 
 ---
 
@@ -46,8 +46,12 @@ A personal fork of [Termux](https://termux.dev) with a modernized **Jetpack Comp
 
 ### Customizable toolbar & drawer
 - Toolbar buttons you can show/hide individually: **AC** (autocorrect), **Root** shell, **STT**, **Packages**, **Clear**, and **Settings**.
-- Left-drawer utilities — **Export Screen**, **Make Script**, **Pkg Update** — plus up to **10 custom command buttons** (long-press to edit, `+`/`−` to resize).
+- Left-drawer utilities — **Export Screen**, **Make Script**, **Pkg Update** — plus up to **10 custom command buttons** (long-press to edit, `+`/`−` to resize). Each one runs in a new session, in the current one, or asks each time.
 - Collapsible **extra-keys** row, optionally moved into a swipe-in right-side drawer.
+- **Extra keys editor** (Settings › Appearance): add, edit and drag keys, macros and swipe-up popups, save layouts as templates, and optionally color the keys with the terminal theme.
+
+### Claude chat
+- Chat with **Claude Code** in a modern chat screen next to your terminal tabs: pictures and videos, tappable links, usage display, and your Claude plan or API credits.
 
 ### Backup & restore
 - One-tap **basic** (home) or **full** (home + usr) `.tar.gz` backup and restore through the system file picker.
