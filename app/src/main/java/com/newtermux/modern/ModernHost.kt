@@ -433,6 +433,12 @@ exec proot-distro login "${'$'}D" -- env IS_SANDBOX=1 /root/.local/bin/claude
         }
     }
 
+    /** The toolbar pager creates its extra keys view after the first onResume, so it still needs the rounded style. */
+    fun onExtraKeysViewCreated() {
+        lastKeysStyle = null
+        applyKeys()
+    }
+
     private fun applyKeys() {
         val ctx = activity
         val on = LookSettings.roundedKeys(ctx)

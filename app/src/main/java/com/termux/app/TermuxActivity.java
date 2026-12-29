@@ -2343,6 +2343,7 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
     public void setExtraKeysView(ExtraKeysView extraKeysView) {
         mExtraKeysView = extraKeysView;
         applyExtraKeysColors(extraKeysView);
+        if (mModernHost != null) mModernHost.onExtraKeysViewCreated();
     }
 
     /** Recolours every extra keys view shown, including the one on the second screen. */
