@@ -282,5 +282,9 @@ afterEvaluate {
     android.applicationVariants.all { variant ->
         variant.javaCompileProvider.get().dependsOn(downloadBootstraps)
     }
+    // termux-bootstrap-zip.S includes the zips, so the native build must wait for them too.
+    tasks.matching { it.name.startsWith("buildNdkBuild") }.configureEach {
+        dependsOn downloadBootstraps
+    }
 }
 

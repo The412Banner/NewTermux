@@ -171,12 +171,15 @@ object UpdateManager {
         null
     }
 
-    /** Release asset name for this build: package variant (or demo) + the device's preferred ABI. */
+    /**
+     * Release asset name for this build: package variant (or demo) + the device's preferred ABI.
+     * "-release_" names are preferred; "-debug_" names are what releases up to 2.4.0 used.
+     */
     private fun pickAsset(assets: JSONArray?): JSONObject? {
         if (assets == null) return null
-        val prefix = if (BuildConfig.IS_DEMO) "newtermux-test-coexist_demo_"
-            else "termux-app_${BuildConfig.TERMUX_PACKAGE_VARIANT}-debug_"
-        val wanted = Build.SUPPORTED_ABIS.map { "$prefix$it.apk" } + "${prefix}universal.apk"
+        val prefixes = if (BuildConfig.IS_DEMO) listOf("newtermux-test-coexist_demo_")
+            else listOf("release", "debug").map { "termux-app_${BuildConfig.TERMUX_PACKAGE_VARIANT}-${it}_" }
+        val wanted = prefixes.flatMap { p -> Build.SUPPORTED_ABIS.map { "$p$it.apk" } + "${p}universal.apk" }
         for (name in wanted) {
             for (i in 0 until assets.length()) {
                 val a = assets.optJSONObject(i) ?: continue
