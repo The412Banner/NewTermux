@@ -1,13 +1,14 @@
 # NewTermux Progress Log
 
-## 2026-12-29 — Community PRs #26 #27 #29 #31 + release recipe (feature/community-prs-1229, device-tested on the Pocket FIT, not merged, not released)
+## 2026-12-29 — Community PRs #26 #27 #29 #31 + release recipe (MERGED main, RELEASED in 2.5.0)
 - **Why:** open PRs and issues checked before the next release. All four PRs by ChaliceChore reviewed and taken in as merge commits.
 - **Built (fa87728c):** main 572869a7 + feature/release-recipe (releases ship the shrunk build) + #29 (closing a restored tab before it is shown killed the app) + #31 (drawer button: new / current / ask) + #26 (extra keys editor) + #27 (extra keys in terminal colors). On top: a button run in the current session sends \r (checked with a real Claude Code: \n leaves the text unsent); demo APKs out of releases and README (#30); rounded extra keys survive an app start and an editor save; a theme picked together with an editor save reaches the open sessions.
 - **CI:** Build 52623643691 (fa87728c) GREEN; release dry run 52620290263 (0777d85a) GREEN: 5 app APKs, no demo, arm64 36.9 MB (2.4.0: 54.8 MB).
 - **Device test (Pocket FIT, Android 14, 4:52-5:15 PM EST, driven over root):** #29 two unopened restored tabs closed, same app process; #31 all three modes; #26 macro key added, dragged, pressed, template saved and deleted, broken raw layout refused, discard warning, reset, only its own lines change in termux.properties; #27 Amber with rounded and flat keys, active CTRL in the accent color; both own fixes checked on fa87728c. 0 com.termux crashes.
 - **Known, harmless:** text after the final ] in the raw layout counts as valid (the terminal's parser ignores it too).
 - **Not tested:** landscape, second screen (Control Deck), other devices, Android 17.
-- **Open:** #32 (copy bar missing on Android 17) not started. Merge + release = user.
+- **Merge + release (user "merge and release", 5:20 PM EST):** backup refs/backup/20261229/main-before-community-prs = 572869a7; main fast-forwarded to 1f2f9c10 (release-cut: versionCode 36, 2.5.0, README; app code == tested fa87728c). Tag v2.5.0 -> 1f2f9c10, release run 52626395277 GREEN, Latest, 5 APKs, arm64 36.9 MB (sha ce7c24cc, vc 36, cert b6da0148, not debuggable).
+- **Open:** #32 (copy bar missing on Android 17) not started; 2.5.0 APK itself and the in-app update to it not device-tested.
 
 ## 2026-12-25 — Chats: no more crash with big saved chats (MERGED main, installed Odin, not released)
 - **Why:** on the Odin 3 Portal the app crashed at every open (7:04-7:06 AM EST, OutOfMemoryError at 256 MB in ChatSession.readerLoop): all saved chats were loaded at start, each one's whole history in one list; two logs were 297 and 260 MB.
