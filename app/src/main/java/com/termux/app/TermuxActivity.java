@@ -170,6 +170,14 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
     /** Whether extra keys were placed in the right drawer at activity creation time. */
     private boolean mExtraKeysInDrawerModeAtCreation = false;
 
+    /** Set by the extra keys editor after saving; the next onResume() recreates the activity to apply it. */
+    private static volatile boolean sExtraKeysReloadRequested = false;
+
+    /** Asks the terminal activity to reload termux.properties and rebuild its extra keys when it is shown again. */
+    public static void requestExtraKeysReload() {
+        sExtraKeysReloadRequested = true;
+    }
+
     /**
      * The termux sessions list controller.
      */
@@ -438,9 +446,11 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
 
         if (mIsInvalidState) return;
 
-        // Re-apply extra keys settings when returning from Settings
+        // Re-apply extra keys settings when returning from Settings. Recreating rebuilds the extra
+        // keys from termux.properties (TermuxTerminalExtraKeys only reads them when created).
         boolean currentDrawerMode = com.newtermux.features.NewTermuxSettings.isExtraKeysInDrawer(this);
-        if (currentDrawerMode != mExtraKeysInDrawerModeAtCreation) {
+        if (sExtraKeysReloadRequested || currentDrawerMode != mExtraKeysInDrawerModeAtCreation) {
+            sExtraKeysReloadRequested = false;
             recreate();
             return;
         }
