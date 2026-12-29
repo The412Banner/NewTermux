@@ -37,8 +37,8 @@ jobs:
           TERMUX_SPLIT_APKS_FOR_RELEASE_BUILDS: '1'
         run: |
           chmod +x ./gradlew
-          # R8 for the release build plus packaging the five demo splits needs more than the 2 GB in gradle.properties.
-          ./gradlew --stacktrace -Dorg.gradle.jvmargs=-Xmx4g assembleRelease assembleDemo
+          # R8 for the release build needs more than the 2 GB in gradle.properties.
+          ./gradlew --stacktrace -Dorg.gradle.jvmargs=-Xmx4g assembleRelease
 
       # The app is the shrunk release build (same signing key as before). It is published
       # under the old "-debug_" file names so the in-app updater of 2.4.0 and older finds it.
@@ -51,7 +51,6 @@ jobs:
             test -f "$src" || { echo "missing $src"; ls app/build/outputs/apk/release; exit 1; }
             cp "$src" "upload/termux-app_apt-android-7-debug_${abi}.apk"
           done
-          cp app/build/outputs/apk/demo/*.apk upload/
           AAPT="$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)aapt"
           for f in upload/termux-app_*.apk; do
             if "$AAPT" dump badging "$f" | grep -q application-debuggable; then
@@ -86,9 +85,6 @@ jobs:
             - `armeabi-v7a` — older 32-bit ARM devices
             - `x86_64` / `x86` — emulators and x86 devices
             - `universal` — works on all devices (larger file size)
-
-            ### Try Before You Switch
-            Download `newtermux-test-coexist_..._universal.apk` to try NewTermux **without** uninstalling Termux. It installs as a separate app (`com.termux.demo`), lets you explore all Settings and UI features, and runs a harmless demo shell. When ready to fully switch, uninstall it and install the main APK.
 
             > **Note:** The main NewTermux APKs use the `com.termux` package name for full binary compatibility. Uninstall the original Termux before installing the main build.
         env:

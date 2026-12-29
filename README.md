@@ -67,9 +67,6 @@ Download the APK for your device from the [**latest release**](https://github.co
 | `x86_64` / `x86` | Emulators and x86 devices |
 | `universal` | Any device (larger download) |
 
-### Try it before you switch
-The `newtermux-test-coexist_*.apk` build installs as a **separate** app (`com.termux.demo`) alongside your existing Termux. The full UI — settings, themes, toolbar, managers — works live, running a harmless demo shell (no real commands execute). Uninstall it and install the main build when you're ready to switch.
-
 > **Signing note:** GitHub APKs are signed with the shared Termux debug key, so NewTermux builds can update over one another but **not** over an F-Droid or Play Store Termux install. Switching sources requires a full uninstall first.
 
 ---

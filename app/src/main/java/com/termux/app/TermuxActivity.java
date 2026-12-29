@@ -1772,7 +1772,8 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
         if (inCurrent && current != null && current.isRunning()) {
             getDrawer().closeDrawers();
             if (!cmd.isEmpty()) {
-                byte[] bytes = (cmd + "\n").getBytes();
+                // Enter is \r: full-screen apps such as Claude Code take \n as a line break and do not submit.
+                byte[] bytes = (cmd + "\r").getBytes();
                 current.write(bytes, 0, bytes.length);
             }
             return;
