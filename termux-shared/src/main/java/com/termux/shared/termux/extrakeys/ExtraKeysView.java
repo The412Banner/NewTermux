@@ -177,6 +177,10 @@ public final class ExtraKeysView extends GridLayout {
      * {@link #DEFAULT_BUTTON_ACTIVE_BACKGROUND_COLOR}. */
     protected int mButtonActiveBackgroundColor;
 
+    /** Background of the swipe-up popup; null uses {@link #mButtonActiveBackgroundColor}. */
+    @Nullable
+    protected Integer mPopupBackgroundColor;
+
     /** Defines whether text for the extra keys button should be all capitalized automatically. */
     protected boolean mButtonTextAllCaps = true;
 
@@ -283,6 +287,28 @@ public final class ExtraKeysView extends GridLayout {
         mButtonActiveBackgroundColor = buttonActiveBackgroundColor;
     }
 
+    /**
+     * Like {@link #setButtonColors(int, int, int, int)}, and also recolours the buttons already
+     * shown, so a theme change shows without a reload.
+     */
+    public void applyButtonColors(int buttonTextColor, int buttonActiveTextColor, int buttonBackgroundColor, int buttonActiveBackgroundColor) {
+        setButtonColors(buttonTextColor, buttonActiveTextColor, buttonBackgroundColor, buttonActiveBackgroundColor);
+        for (int i = 0; i < getChildCount(); i++) {
+            View child = getChildAt(i);
+            if (child instanceof MaterialButton) ((MaterialButton) child).setTextColor(mButtonTextColor);
+        }
+        if (mSpecialButtons != null) {
+            for (SpecialButtonState state : mSpecialButtons.values()) {
+                for (MaterialButton button : state.buttons)
+                    button.setTextColor(state.isActive ? mButtonActiveTextColor : mButtonTextColor);
+            }
+        }
+    }
+
+    /** Set {@link #mPopupBackgroundColor}, for when the pressed colour is see-through. */
+    public void setPopupBackgroundColor(@Nullable Integer color) {
+        mPopupBackgroundColor = color;
+    }
 
     /** Get {@link #mButtonTextColor}. */
     public int getButtonTextColor() {
@@ -656,7 +682,7 @@ public final class ExtraKeysView extends GridLayout {
         button.setMinimumHeight(0);
         button.setWidth(width);
         button.setHeight(height);
-        button.setBackgroundColor(mButtonActiveBackgroundColor);
+        button.setBackgroundColor(mPopupBackgroundColor != null ? mPopupBackgroundColor : mButtonActiveBackgroundColor);
         mPopupWindow = new PopupWindow(this);
         mPopupWindow.setWidth(LayoutParams.WRAP_CONTENT);
         mPopupWindow.setHeight(LayoutParams.WRAP_CONTENT);
