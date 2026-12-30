@@ -9,6 +9,7 @@ import android.os.SystemClock;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewConfiguration;
 import android.view.ViewParent;
 import android.view.WindowManager;
 import android.widget.PopupWindow;
@@ -38,9 +39,20 @@ public class TextSelectionHandleView extends View {
     private float mTouchToWindowOffsetY;
     private float mHotspotX;
     private float mHotspotY;
-    private float mTouchOffsetY;
     private int mLastParentX;
     private int mLastParentY;
+
+    // The cell the handle was last placed at, and the drag's starting point. A drag moves the
+    // handle by the finger's travel from that cell, so a tap or a tiny move leaves it in place.
+    private int mCursorX;
+    private int mCursorY;
+    private float mDownRawX;
+    private float mDownRawY;
+    private int mDownCursorX;
+    private int mDownCursorY;
+    private int mDownTopRow;
+    private boolean mDragStarted;
+    private final int mTouchSlop;
 
     private int mHandleHeight;
     private int mHandleWidth;
@@ -58,6 +70,7 @@ public class TextSelectionHandleView extends View {
         this.terminalView = terminalView;
         mCursorController = cursorController;
         mInitialOrientation = initialOrientation;
+        mTouchSlop = ViewConfiguration.get(terminalView.getContext()).getScaledTouchSlop();
 
         mHandleLeftDrawable = getContext().getDrawable(R.drawable.text_select_handle_left_material);
         mHandleRightDrawable = getContext().getDrawable(R.drawable.text_select_handle_right_material);
@@ -107,7 +120,6 @@ public class TextSelectionHandleView extends View {
         mHandleHeight = mHandleDrawable.getIntrinsicHeight();
 
         mHandleWidth = handleWidth;
-        mTouchOffsetY = -mHandleHeight * 0.3f;
         mHotspotY = 0;
         invalidate();
     }
@@ -154,6 +166,8 @@ public class TextSelectionHandleView extends View {
     }
 
     public void positionAtCursor(final int cx, final int cy, boolean forceOrientationCheck) {
+        mCursorX = cx;
+        mCursorY = cy;
         int x = terminalView.getPointX(cx);
         int y = terminalView.getPointY(cy + 1);
         moveTo(x, y, forceOrientationCheck);
@@ -187,6 +201,8 @@ public class TextSelectionHandleView extends View {
                 if (coords[0] != mLastParentX || coords[1] != mLastParentY) {
                     mTouchToWindowOffsetX += coords[0] - mLastParentX;
                     mTouchToWindowOffsetY += coords[1] - mLastParentY;
+                    mDownRawX += coords[0] - mLastParentX;
+                    mDownRawY += coords[1] - mLastParentY;
                     mLastParentX = coords[0];
                     mLastParentY = coords[1];
                 }
@@ -299,15 +315,26 @@ public class TextSelectionHandleView extends View {
                 mLastParentX = coords[0];
                 mLastParentY = coords[1];
                 mIsDragging = true;
+                mDownRawX = rawX;
+                mDownRawY = rawY;
+                mDownCursorX = mCursorX;
+                mDownCursorY = mCursorY;
+                mDownTopRow = terminalView.getTopRow();
+                mDragStarted = false;
                 break;
             }
 
             case MotionEvent.ACTION_MOVE: {
-                final float rawX = event.getRawX();
-                final float rawY = event.getRawY();
+                final float dx = event.getRawX() - mDownRawX;
+                final float dy = event.getRawY() - mDownRawY;
+                if (!mDragStarted) {
+                    if (dx * dx + dy * dy < (float) mTouchSlop * mTouchSlop) break;
+                    mDragStarted = true;
+                }
 
-                final float newPosX = rawX - mTouchToWindowOffsetX + mHotspotX;
-                final float newPosY = rawY - mTouchToWindowOffsetY + mHotspotY + mTouchOffsetY;
+                // The middle of the handle's starting cell, plus the finger's travel.
+                final float newPosX = (mDownCursorX + 0.5f) * terminalView.mRenderer.getFontWidth() + dx;
+                final float newPosY = (mDownCursorY - mDownTopRow + 0.5f) * terminalView.mRenderer.getFontLineSpacing() + dy;
 
                 mCursorController.updatePosition(this, Math.round(newPosX), Math.round(newPosY));
                 break;
