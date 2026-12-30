@@ -105,7 +105,7 @@ class SettingsActivity : AppCompatActivity() {
 }
 
 private enum class Route {
-    ROOT, BACKUP, FEATURES, TEXT_EXPANSION, UPDATES, NEW_LOOK,
+    ROOT, BACKUP, FEATURES, TEXT_EXPANSION, UPDATES, CARDS_CHAT,
     TERMUX, TERMINAL_IO, TERMINAL_VIEW, DEBUGGING,
     PLUGIN_API, PLUGIN_FLOAT, PLUGIN_TASKER, PLUGIN_WIDGET,
 }
@@ -124,7 +124,7 @@ private fun SettingsRoot(activity: Activity) {
         Route.FEATURES -> FeaturesScreen(activity, onBack = { pop() })
         Route.TEXT_EXPANSION -> TextExpansionScreen(onBack = { pop() })
         Route.UPDATES -> UpdatesScreen(activity, onBack = { pop() })
-        Route.NEW_LOOK -> com.newtermux.look.NewLookScreen(onBack = { pop() })
+        Route.CARDS_CHAT -> com.newtermux.look.CardsAndChatScreen(onBack = { pop() })
         Route.TERMUX -> TermuxScreen(onBack = { pop() }, onNav = { push(it) })
         Route.TERMINAL_IO -> TerminalIOScreen(onBack = { pop() })
         Route.TERMINAL_VIEW -> TerminalViewScreen(onBack = { pop() })
@@ -269,8 +269,7 @@ private fun RootScreen(activity: Activity, onBack: () -> Unit, onNav: (Route) ->
     SettingsScaffold("Settings", onBack) { mod ->
         Column(modifier = mod) {
             NavRow("Updates", "Version ${UpdateManager.installedVersionName()} · check for new releases") { onNav(Route.UPDATES) }
-            NavRow("Appearance", "Accent color, UI theme and layout") { launch(ThemePickerActivity::class.java) }
-            NavRow("New look", "Terminal look, shell cards, Claude chat") { onNav(Route.NEW_LOOK) }
+            NavRow("Appearance", "Layout, extra keys, terminal theme and look, accent color") { launch(ThemePickerActivity::class.java) }
             NavRow("Package Manager", "Browse, search and install packages") { launch(PackageManagerActivity::class.java) }
             NavRow("SSH Manager", "Save and connect to multiple SSH servers") { launch(SshManagerActivity::class.java) }
             NavRow("File Manager", "Browse, edit, and manage files in your Termux home") { launch(FileManagerActivity::class.java) }
@@ -278,6 +277,7 @@ private fun RootScreen(activity: Activity, onBack: () -> Unit, onNav: (Route) ->
             NavRow("Backup & Restore", "Back up or restore your Termux environment") { onNav(Route.BACKUP) }
             NavRow("Features", "Toggle NewTermux features on or off") { onNav(Route.FEATURES) }
             NavRow("Text Expansion", "Auto-expand short triggers to full commands") { onNav(Route.TEXT_EXPANSION) }
+            NavRow("Shell cards & Claude chat", "Shell cards, and the Claude chat with its start options") { onNav(Route.CARDS_CHAT) }
             HorizontalDivider()
             NavRow("Termux", "Terminal, keyboard and debugging options") { onNav(Route.TERMUX) }
             if (apiInstalled) NavRow("Termux:API", "API plugin settings") { onNav(Route.PLUGIN_API) }

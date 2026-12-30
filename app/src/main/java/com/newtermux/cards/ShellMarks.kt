@@ -25,7 +25,7 @@ object ShellMarks {
 
     private val HOOK = """
 # NewTermux shell cards: marks where each command starts and ends (OSC 133) and the
-# current folder (OSC 7). Sourced from ~/.zshrc; turn off in Settings > New look.
+# current folder (OSC 7). Sourced from ~/.zshrc; turn off in Settings > Shell cards & Claude chat.
 [[ -o interactive ]] || return 0
 [[ -n "${'$'}TMUX" || -n "${'$'}NT_SHELL_MARKS" || "${'$'}TERM" == dumb ]] && return 0
 NT_SHELL_MARKS=1
