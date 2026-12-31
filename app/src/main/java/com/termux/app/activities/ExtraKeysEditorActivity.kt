@@ -1,5 +1,6 @@
 package com.termux.app.activities
 
+import android.content.Context
 import android.os.Bundle
 import android.os.SystemClock
 import android.view.View
@@ -121,6 +122,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -147,6 +149,8 @@ import com.newtermux.features.ExtraKeysConfig.KeySpec
 import com.newtermux.features.ExtraKeysConfig.Part
 import com.newtermux.features.ExtraKeysConfig.PartKind
 import com.newtermux.features.ExtraKeysConfig.Template
+import com.newtermux.look.LookColors
+import com.newtermux.look.LookSettings
 import com.termux.app.TermuxActivity
 import com.termux.shared.termux.extrakeys.ExtraKeyButton
 import com.termux.shared.termux.extrakeys.ExtraKeysConstants
@@ -171,7 +175,7 @@ class ExtraKeysEditorActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // After Android closed the app to free memory, the unsaved draft comes back from the bundle.
-        if (savedInstanceState != null) state.restore(savedInstanceState) else state.load(ExtraKeysConfig.load(this))
+        if (savedInstanceState != null) state.restore(savedInstanceState) else state.load(ExtraKeysConfig.load(this), this)
         state.userTemplates = ExtraKeysConfig.loadUserTemplates()
         state.builtInChanges = ExtraKeysConfig.loadBuiltInChanges()
 
@@ -213,6 +217,7 @@ class ExtraKeysEditorActivity : AppCompatActivity() {
         }
         try {
             ExtraKeysConfig.save(if (state.usingDefault) null else value, state.style, state.allCaps, state.toolbarHeight)
+            LookSettings.setBool(this, LookSettings.KEY_KEYS, state.roundKeys)
         } catch (e: Exception) {
             Toast.makeText(this, "Could not save: ${e.message}", Toast.LENGTH_LONG).show()
             return
@@ -234,6 +239,8 @@ private class EditorState {
     var style by mutableStateOf(ExtraKeysConfig.DEFAULT_STYLE)
     var allCaps by mutableStateOf(true)
     var toolbarHeight by mutableStateOf(ExtraKeysConfig.TOOLBAR_HEIGHT_DEFAULT)
+    /** "Round keys" from [LookSettings], written on Save like the rest. */
+    var roundKeys by mutableStateOf(false)
     /** True while the layout is the built-in default (no `extra-keys` entry is written). */
     var usingDefault by mutableStateOf(false)
     var error by mutableStateOf<String?>(null)
@@ -251,10 +258,11 @@ private class EditorState {
     /** Template waiting for confirmation because applying it would drop unsaved edits. */
     var pendingTemplate by mutableStateOf<Template?>(null)
 
-    fun load(s: ExtraKeysConfig.Settings) {
+    fun load(s: ExtraKeysConfig.Settings, ctx: Context) {
         style = s.style
         allCaps = s.allCaps
         toolbarHeight = s.toolbarHeight
+        roundKeys = LookSettings.roundedKeys(ctx)
         usingDefault = s.usingDefault
         rawText = s.extraKeys
         try {
@@ -275,6 +283,7 @@ private class EditorState {
         b.putString("style", style)
         b.putBoolean("allCaps", allCaps)
         b.putFloat("toolbarHeight", toolbarHeight)
+        b.putBoolean("roundKeys", roundKeys)
         b.putBoolean("usingDefault", usingDefault)
         b.putBoolean("dirty", dirty)
         b.putString("baseline", baseline)
@@ -294,6 +303,7 @@ private class EditorState {
         style = b.getString("style") ?: ExtraKeysConfig.DEFAULT_STYLE
         allCaps = b.getBoolean("allCaps", true)
         toolbarHeight = b.getFloat("toolbarHeight", ExtraKeysConfig.TOOLBAR_HEIGHT_DEFAULT)
+        roundKeys = b.getBoolean("roundKeys")
         usingDefault = b.getBoolean("usingDefault")
         dirty = b.getBoolean("dirty")
         baseline = b.getString("baseline") ?: ""
@@ -363,6 +373,7 @@ private class EditorState {
         style = ExtraKeysConfig.DEFAULT_STYLE
         allCaps = true
         toolbarHeight = ExtraKeysConfig.TOOLBAR_HEIGHT_DEFAULT
+        roundKeys = false
     }
 
     // ---------------------------------------------------------------- visual edits
@@ -754,8 +765,13 @@ private fun KeysPreview(state: EditorState) {
     val rowHeightPx = with(LocalDensity.current) { rowHeight.toPx() }
     val allCaps = state.allCaps
     val rowCount = info?.matrix?.size?.coerceAtLeast(1) ?: 1
+    // Round keys as the terminal draws them, with the new look's bar and key colors.
+    val round = state.roundKeys
+    val context = LocalContext.current
+    val colors = remember { LookColors.from(context, null) }
+    val density = LocalDensity.current
     Box(
-        Modifier.fillMaxWidth().background(Color.Black).height(rowHeight * rowCount),
+        Modifier.fillMaxWidth().background(if (round) Color(colors.bar) else Color.Black).height(rowHeight * rowCount),
         contentAlignment = Alignment.Center,
     ) {
         if (info == null) {
@@ -766,6 +782,7 @@ private fun KeysPreview(state: EditorState) {
                 factory = { ctx -> ExtraKeysView(ctx, null).apply { setExtraKeysViewClient(NoOpExtraKeysClient) } },
                 update = { view ->
                     view.setButtonTextAllCaps(allCaps)
+                    with(density) { view.setModernStyle(round, colors.keyBg, colors.keyPressed, 9.dp.toPx(), 5.dp.roundToPx()) }
                     view.reload(info, rowHeightPx)
                 },
             )
@@ -1615,6 +1632,13 @@ private fun OptionsSection(state: EditorState) {
             // 0.4 to 3.0 in steps of 0.1: 26 intervals, so 25 stops between the ends.
             steps = 25,
         )
+    }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text("Round keys")
+            HelpText("Draws each key as a rounded tile on a colored bar")
+        }
+        Switch(checked = state.roundKeys, onCheckedChange = { state.roundKeys = it; state.dirty = true }, colors = ntSwitchColors())
     }
 }
 

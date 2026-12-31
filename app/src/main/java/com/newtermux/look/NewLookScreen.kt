@@ -156,7 +156,6 @@ private fun LookSection() {
     ChoiceLine("Cursor", LookSettings.CURSORS, LookSettings.cursor(ctx)) { LookSettings.setString(ctx, LookSettings.KEY_CURSOR, it) }
     SwitchLine("Smooth box lines", null, LookSettings.smoothLines(ctx)) { LookSettings.setBool(ctx, LookSettings.KEY_SMOOTH, it) }
     SwitchLine("Rounded panel", null, LookSettings.roundedPanel(ctx)) { LookSettings.setBool(ctx, LookSettings.KEY_PANEL, it) }
-    SwitchLine("Rounded extra keys", null, LookSettings.roundedKeys(ctx)) { LookSettings.setBool(ctx, LookSettings.KEY_KEYS, it) }
     SwitchLine("Session tab chips", null, LookSettings.tabChips(ctx)) { LookSettings.setBool(ctx, LookSettings.KEY_TABS, it) }
 }
 
