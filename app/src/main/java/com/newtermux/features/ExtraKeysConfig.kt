@@ -5,6 +5,7 @@ import com.termux.shared.settings.properties.SharedProperties
 import com.termux.shared.termux.TermuxConstants
 import com.termux.shared.termux.extrakeys.ExtraKeysConstants
 import com.termux.shared.termux.extrakeys.ExtraKeysInfo
+import com.termux.shared.termux.extrakeys.ExtraKeysView
 import com.termux.shared.termux.settings.properties.TermuxPropertyConstants
 import org.json.JSONArray
 import org.json.JSONException
@@ -160,10 +161,32 @@ object ExtraKeysConfig {
         val macro: String? = null,
         val display: String? = null,
         val popup: KeySpec? = null,
+        /** Repeat while held; null uses the key's default (see [repeatsByDefault]). */
+        val repeat: Boolean? = null,
+        /** Milliseconds between repeats; null uses the default, [REPEAT_DELAY_DEFAULT]. */
+        val repeatDelay: Int? = null,
     ) {
         /** Text shown on the key chip in the editor. */
         fun label(): String = display ?: key ?: macro ?: "?"
+
+        /** Whether the key repeats while held, with [repeat] unset. */
+        fun repeatsByDefault(): Boolean =
+            macro == null && key != null &&
+                ExtraKeysConstants.PRIMARY_REPETITIVE_KEYS.contains(canonicalKey(key))
+
+        /** Whether the key repeats while held. Modifier keys (CTRL, ALT, ...) never do. */
+        fun repeats(): Boolean = if (isModifier()) false else repeat ?: repeatsByDefault()
+
+        /** CTRL, ALT, SHIFT and FN: holding one locks it instead of repeating. */
+        fun isModifier(): Boolean = macro == null && key != null && canonicalKey(key) in MODIFIER_KEYS
     }
+
+    /** Default and allowed range of [KeySpec.repeatDelay], in milliseconds, as the terminal uses. */
+    const val REPEAT_DELAY_DEFAULT = ExtraKeysView.DEFAULT_LONG_PRESS_REPEAT_DELAY
+    val REPEAT_DELAY_RANGE = ExtraKeysView.MIN_LONG_PRESS__REPEAT_DELAY..ExtraKeysView.MAX_LONG_PRESS__REPEAT_DELAY
+
+    /** [key] with an alias (ESCAPE, LT, PAGEUP, ...) replaced by its key name, as the terminal does. */
+    private fun canonicalKey(key: String): String = ExtraKeysConstants.CONTROL_CHARS_ALIASES[key] ?: key
 
     data class Settings(
         val extraKeys: String,
@@ -402,6 +425,8 @@ object ExtraKeysConfig {
             macro = obj.optStringOrNull("macro"),
             display = obj.optStringOrNull("display"),
             popup = if (obj.has("popup")) parseKey(obj.get("popup")) else null,
+            repeat = when (obj.opt("repeat")?.toString()) { "true" -> true; "false" -> false; else -> null },
+            repeatDelay = obj.opt("repeatDelay")?.toString()?.trim()?.toIntOrNull(),
         )
         else -> throw JSONException("A key must be a string or an object, got: $obj")
     }
@@ -430,11 +455,13 @@ object ExtraKeysConfig {
         }
 
     private fun serializeKey(k: KeySpec): String {
-        if (k.key != null && k.macro == null && k.display == null && k.popup == null) return quote(k.key)
+        if (k.key != null && k.macro == null && k.display == null && k.popup == null && k.repeat == null && k.repeatDelay == null) return quote(k.key)
         val parts = mutableListOf<String>()
         if (k.macro != null) parts += "macro: " + quote(k.macro) else parts += "key: " + quote(k.key ?: "")
         if (k.display != null) parts += "display: " + quote(k.display)
         if (k.popup != null) parts += "popup: " + serializeKey(k.popup)
+        if (k.repeat != null) parts += "repeat: " + k.repeat
+        if (k.repeatDelay != null) parts += "repeatDelay: " + k.repeatDelay
         return parts.joinToString(", ", prefix = "{", postfix = "}")
     }
 

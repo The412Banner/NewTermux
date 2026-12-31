@@ -130,6 +130,8 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
@@ -1455,6 +1457,7 @@ private fun LayoutTitle(state: EditorState) {
                 "`{key: '-', popup: '|'}` or `{macro: 'CTRL c', display: '^C'}`, or a nested object such as " +
                 "`{key: 'ESC', display: 'Esc', popup: {macro: 'CTRL f d', display: 'tmux exit'}}`.",
         )
+        HelpBullet("Add `repeat: true` to a key to repeat it while held, e.g. `{macro: 'CTRL w', display: DELW, repeat: true}`, or `repeat: false` to stop a key such as `BKSP` from repeating. Add `repeatDelay: 250` to set the time between repeats in milliseconds (default 80).")
         HelpBullet("Type backslashes only once; they are escaped when saving.")
     }
 }
@@ -1716,9 +1719,22 @@ private fun KeyEditDialog(state: EditorState, pos: KeyPos, onDismiss: () -> Unit
     val main = rememberSaveable(saver = KeyDraft.Saver) { KeyDraft(original) }
     var hasPopup by rememberSaveable { mutableStateOf(original.popup != null) }
     val popup = rememberSaveable(saver = KeyDraft.Saver) { KeyDraft(original.popup) }
+    // null: the key's own default, which follows the value as it is edited.
+    var repeatSetting by rememberSaveable { mutableStateOf(original.repeat) }
+    var delayText by rememberSaveable { mutableStateOf(original.repeatDelay?.toString() ?: "") }
+    val delay = delayText.trim().toIntOrNull()
+    val delayError = if (delayText.isNotBlank() && (delay == null || delay !in ExtraKeysConfig.REPEAT_DELAY_RANGE))
+        "Repeat every: enter a whole number from ${ExtraKeysConfig.REPEAT_DELAY_RANGE.first} to ${ExtraKeysConfig.REPEAT_DELAY_RANGE.last}"
+    else null
+    val context = LocalContext.current
 
-    val spec = main.toSpec(if (hasPopup) popup.toSpec(null) else null)
-    val error = ExtraKeysConfig.validateKey(spec)
+    val base = main.toSpec(if (hasPopup) popup.toSpec(null) else null)
+    val repeatDefault = base.repeatsByDefault()
+    // Written only when it differs from the default, so plain keys stay plain in termux.properties.
+    val repeatSpec = base.copy(repeat = repeatSetting?.takeIf { it != repeatDefault && !base.isModifier() })
+    // The delay is kept only while the key repeats.
+    val spec = repeatSpec.copy(repeatDelay = if (repeatSpec.repeats()) delay else null)
+    val error = (if (repeatSpec.repeats()) delayError else null) ?: ExtraKeysConfig.validateKey(spec)
     // A new key starts empty; OK stays disabled, but "enter a key name" only shows once you type.
     val showError = error != null && !(adding && main.value.isEmpty())
     var helpOpen by rememberSaveable { mutableStateOf(false) }
@@ -1736,6 +1752,33 @@ private fun KeyEditDialog(state: EditorState, pos: KeyPos, onDismiss: () -> Unit
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 KeyDraftFields(main, state.style)
+
+                // The ⓘ help explains repeat; modifiers lock when held, so it is off for them.
+                SwitchRow(
+                    "Repeat while held",
+                    spec.repeats(),
+                    onChange = { repeatSetting = it },
+                    enabled = !base.isModifier(),
+                    style = MaterialTheme.typography.bodyLarge,
+                    onDisabledTap = {
+                        Toast.makeText(context, "CTRL, ALT, SHIFT and FN lock when held, so they can't repeat.", Toast.LENGTH_SHORT).show()
+                    },
+                )
+                if (repeatSpec.repeats()) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Repeat every", style = MaterialTheme.typography.bodyMedium)
+                        Spacer(Modifier.width(8.dp))
+                        CompactField(
+                            value = delayText,
+                            onValueChange = { v -> delayText = v.filter { it.isDigit() }.take(4) },
+                            placeholder = "${ExtraKeysConfig.REPEAT_DELAY_DEFAULT} (default)",
+                            modifier = Modifier.weight(1f),
+                            keyboardType = KeyboardType.Number,
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text("ms", style = MaterialTheme.typography.bodyMedium)
+                    }
+                }
 
                 // The ⓘ help explains popups.
                 SwitchRow("Popup", hasPopup, onChange = { hasPopup = it }, style = MaterialTheme.typography.bodyLarge)
@@ -1768,7 +1811,10 @@ private fun KeyEditDialog(state: EditorState, pos: KeyPos, onDismiss: () -> Unit
     )
 }
 
-/** A text and a switch where the whole row is the tap area. Greyed out and inert when not [enabled]. */
+/**
+ * A text and a switch where the whole row is the tap area. Greyed out when not [enabled]; a tap
+ * then calls [onDisabledTap] (to explain why), or does nothing when it is null.
+ */
 @Composable
 private fun SwitchRow(
     text: String,
@@ -1776,12 +1822,16 @@ private fun SwitchRow(
     onChange: (Boolean) -> Unit,
     enabled: Boolean = true,
     style: androidx.compose.ui.text.TextStyle = MaterialTheme.typography.bodyMedium,
+    onDisabledTap: (() -> Unit)? = null,
 ) {
     Row(
         Modifier
             .fillMaxWidth()
             .clip(BUTTON_SHAPE)
-            .toggleable(value = checked, enabled = enabled, role = Role.Switch, onValueChange = onChange)
+            .then(
+                if (!enabled && onDisabledTap != null) Modifier.clickable(onClick = onDisabledTap)
+                else Modifier.toggleable(value = checked, enabled = enabled, role = Role.Switch, onValueChange = onChange),
+            )
             .padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -1830,6 +1880,17 @@ private fun KeyHelp() {
     HelpBullet("Optional text shown on the key in place of its value or symbol, for example `^C` for a `CTRL c` macro.")
     HelpBullet("Leave it empty to use the symbol from Label style. The placeholder shows which one, for example \"shows ↑\".")
     HelpBullet("A label stays the same when you change Label style. All caps still applies to it.")
+    HelpHeading("Repeat while held")
+    HelpBullet("When on, holding the key sends it in a loop until you let go, like holding Backspace.")
+    HelpBullet("It works for macros too. Example: a `CTRL w` macro deletes word after word.")
+    HelpBullet("It is on by default for `UP`, `DOWN`, `LEFT`, `RIGHT`, `BKSP`, `DEL`, `PGUP` and `PGDN`, and off for other keys.")
+    HelpBullet("It is greyed out for `CTRL`, `ALT`, `SHIFT` and `FN`: holding one of those locks it on instead.")
+    HelpBullet("It is not available for popups, since a popup is sent only when you let go.")
+    HelpHeading("Repeat every … ms")
+    HelpBullet("Shown only when Repeat while held is on.")
+    HelpBullet("Sets the time between two repeats, in milliseconds. Smaller is faster.")
+    HelpBullet("Leave it empty for the default, 80 ms. It accepts 5 to 2000. For a key that deletes a word, try 200 to 300.")
+    HelpBullet("The first repeat always waits for the long-press delay set in Android's accessibility settings.")
     HelpHeading("Popup")
     HelpBullet("A secondary action, sent when you swipe up on the key. It has the same fields as the key.")
 }
@@ -1878,11 +1939,13 @@ private fun KeyDraftFields(draft: KeyDraft, style: String) {
         // Always shown in Key mode, so the fields below never jump; disabled when the value is
         // not a key name.
         val enabled = draft.canTypeAsText
+        val context = LocalContext.current
         SwitchRow(
             "Type the word instead of pressing the key",
             checked = enabled && draft.typeAsText,
             onChange = { draft.typeAsText = it },
             enabled = enabled,
+            onDisabledTap = { Toast.makeText(context, "Only works when the value is a key name.", Toast.LENGTH_SHORT).show() },
         )
     }
     // Shows the symbol Label style draws for this key, without saving it as a label.
@@ -2030,6 +2093,7 @@ private fun CompactField(
     monospace: Boolean = false,
     /** When set, the keyboard shows Done, and Done calls it. */
     onDone: (() -> Unit)? = null,
+    keyboardType: KeyboardType = KeyboardType.Text,
 ) {
     val interaction = remember { MutableInteractionSource() }
     // Monospace looks bigger than the normal font at the same size, so it is 14 sp instead of 16.
@@ -2050,6 +2114,7 @@ private fun CompactField(
         keyboardOptions = KeyboardOptions(
             capitalization = KeyboardCapitalization.None,
             autoCorrectEnabled = false,
+            keyboardType = keyboardType,
             imeAction = if (onDone != null) ImeAction.Done else ImeAction.Default,
         ),
         keyboardActions = KeyboardActions(onDone = { onDone?.invoke() }),

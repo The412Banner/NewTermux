@@ -25,6 +25,12 @@ public class ExtraKeyButton {
     /** The key name for the nested dict to define popup extra key info if using a dict to define the extra key. {popup: {key: name, ...}, ...} */
     public static final String KEY_POPUP = "popup";
 
+    /** The key name for whether the extra key repeats while held. {repeat: true, ...} */
+    public static final String KEY_REPEAT = "repeat";
+
+    /** The key name for the time between repeats of the extra key, in milliseconds. {repeatDelay: 250, ...} */
+    public static final String KEY_REPEAT_DELAY = "repeatDelay";
+
 
     /**
      * The key that will be sent to the terminal, either a control character, like defined in
@@ -47,6 +53,17 @@ public class ExtraKeyButton {
      */
     @Nullable
     private final ExtraKeyButton popup;
+
+    /**
+     * Whether the key repeats while held. {@code null} uses the default for the key, see
+     * {@link ExtraKeysConstants#PRIMARY_REPETITIVE_KEYS}.
+     */
+    @Nullable
+    private final Boolean repeat;
+
+    /** Milliseconds between repeats while held. {@code null} uses the extra keys view default. */
+    @Nullable
+    private final Integer repeatDelay;
 
 
     /**
@@ -110,6 +127,34 @@ public class ExtraKeyButton {
         }
 
         this.popup = popup;
+
+        Object repeatFromConfig = config.opt(KEY_REPEAT);
+        if (repeatFromConfig == null) {
+            this.repeat = null;
+        } else if (repeatFromConfig instanceof Boolean) {
+            this.repeat = (Boolean) repeatFromConfig;
+        } else if ("true".equals(repeatFromConfig.toString()) || "false".equals(repeatFromConfig.toString())) {
+            this.repeat = Boolean.valueOf(repeatFromConfig.toString());
+        } else {
+            throw new JSONException("The repeat value must be true or false. repeat: \"" + repeatFromConfig + "\"");
+        }
+
+        Object delayFromConfig = config.opt(KEY_REPEAT_DELAY);
+        if (delayFromConfig == null) {
+            this.repeatDelay = null;
+        } else {
+            int delay;
+            try {
+                delay = Integer.parseInt(delayFromConfig.toString().trim());
+            } catch (NumberFormatException e) {
+                delay = -1;
+            }
+            if (delay < ExtraKeysView.MIN_LONG_PRESS__REPEAT_DELAY || delay > ExtraKeysView.MAX_LONG_PRESS__REPEAT_DELAY)
+                throw new JSONException("The repeatDelay value must be a whole number from " +
+                    ExtraKeysView.MIN_LONG_PRESS__REPEAT_DELAY + " to " + ExtraKeysView.MAX_LONG_PRESS__REPEAT_DELAY +
+                    ". repeatDelay: \"" + delayFromConfig + "\"");
+            this.repeatDelay = delay;
+        }
     }
 
     public String getStringFromJson(@NonNull JSONObject config, @NonNull String key) {
@@ -139,6 +184,18 @@ public class ExtraKeyButton {
     @Nullable
     public ExtraKeyButton getPopup() {
         return popup;
+    }
+
+    /** Get {@link #repeat}. {@code null} means the default for the key is used. */
+    @Nullable
+    public Boolean getRepeat() {
+        return repeat;
+    }
+
+    /** Get {@link #repeatDelay}. {@code null} means the extra keys view default is used. */
+    @Nullable
+    public Integer getRepeatDelay() {
+        return repeatDelay;
     }
 
     /**
