@@ -30,6 +30,8 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -39,34 +41,49 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.newtermux.cards.ShellMarks
 import java.util.Locale
 
+/** Space at the left and right of each settings row; Themes & Colors uses less than Settings. */
+private val LocalRowInset = compositionLocalOf { 16.dp }
+
+/** Settings › "Shell cards & Claude chat": the shell cards, and the Claude chat with its start options. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun NewLookScreen(onBack: () -> Unit) {
-    val ctx = LocalContext.current
-    var version by remember { mutableIntStateOf(0) } // bumps after the preset buttons to re-read values
-
+fun CardsAndChatScreen(onBack: () -> Unit) {
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("New look") },
+                title = { Text("Shell cards & Claude chat") },
                 navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") } },
             )
         },
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState())) {
-            Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            CardsSection()
+            HorizontalDivider()
+            ChatSection()
+        }
+    }
+}
+
+/**
+ * The terminal look settings and the "Use new look" / "Today's look" buttons, shown as the
+ * "Terminal Look" section of Themes & Colors. [inset] is the space at the left and right of each row.
+ */
+@Composable
+fun TerminalLookSettings(inset: Dp = 16.dp) {
+    val ctx = LocalContext.current
+    var version by remember { mutableIntStateOf(0) } // bumps after the preset buttons to re-read values
+    CompositionLocalProvider(LocalRowInset provides inset) {
+        Column(Modifier.fillMaxWidth()) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = inset, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Button(onClick = { LookSettings.applyLookPreset(ctx, true); version++ }) { Text("Use new look") }
                 OutlinedButton(onClick = { LookSettings.applyLookPreset(ctx, false); version++ }) { Text("Today's look") }
             }
             androidx.compose.runtime.key(version) { LookSection() }
-            HorizontalDivider()
-            CardsSection()
-            HorizontalDivider()
-            ChatSection()
         }
     }
 }
@@ -75,7 +92,7 @@ fun NewLookScreen(onBack: () -> Unit) {
 private fun Header(text: String) {
     Text(
         text,
-        modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 4.dp),
+        modifier = Modifier.fillMaxWidth().padding(start = LocalRowInset.current, end = LocalRowInset.current, top = 16.dp, bottom = 4.dp),
         style = MaterialTheme.typography.titleSmall,
         color = MaterialTheme.colorScheme.primary,
     )
@@ -85,7 +102,7 @@ private fun Header(text: String) {
 private fun SwitchLine(title: String, summary: String?, initial: Boolean, onChange: (Boolean) -> Unit) {
     var checked by remember { mutableStateOf(initial) }
     Row(
-        Modifier.fillMaxWidth().clickable { checked = !checked; onChange(checked) }.padding(horizontal = 16.dp, vertical = 12.dp),
+        Modifier.fillMaxWidth().clickable { checked = !checked; onChange(checked) }.padding(horizontal = LocalRowInset.current, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
@@ -101,7 +118,7 @@ private fun ChoiceLine(title: String, options: List<Pair<String, String>>, initi
     var value by remember { mutableStateOf(initial) }
     var open by remember { mutableStateOf(false) }
     Box {
-        Column(Modifier.fillMaxWidth().clickable { open = true }.padding(horizontal = 16.dp, vertical = 12.dp)) {
+        Column(Modifier.fillMaxWidth().clickable { open = true }.padding(horizontal = LocalRowInset.current, vertical = 12.dp)) {
             Text(title, style = MaterialTheme.typography.bodyLarge)
             Text(options.firstOrNull { it.first == value }?.second ?: value, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
@@ -117,7 +134,7 @@ private fun ChoiceLine(title: String, options: List<Pair<String, String>>, initi
 @Composable
 private fun SliderLine(title: String, initial: Float, range: ClosedFloatingPointRange<Float>, steps: Int, format: (Float) -> String, onChange: (Float) -> Unit) {
     var value by remember { mutableFloatStateOf(initial) }
-    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = LocalRowInset.current, vertical = 6.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(title, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
             Text(format(value), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -129,7 +146,6 @@ private fun SliderLine(title: String, initial: Float, range: ClosedFloatingPoint
 @Composable
 private fun LookSection() {
     val ctx = LocalContext.current
-    Header("Terminal look")
     ChoiceLine("Font", LookSettings.FONTS, LookSettings.font(ctx)) { LookSettings.setString(ctx, LookSettings.KEY_FONT, it) }
     SliderLine("Line spacing", LookSettings.lineSpacing(ctx), 1f..1.8f, 15, { String.format(Locale.US, "%.2f", it) }) {
         LookSettings.setFloat(ctx, LookSettings.KEY_LINE_SPACING, (Math.round(it * 20) / 20f))
@@ -140,7 +156,6 @@ private fun LookSection() {
     ChoiceLine("Cursor", LookSettings.CURSORS, LookSettings.cursor(ctx)) { LookSettings.setString(ctx, LookSettings.KEY_CURSOR, it) }
     SwitchLine("Smooth box lines", null, LookSettings.smoothLines(ctx)) { LookSettings.setBool(ctx, LookSettings.KEY_SMOOTH, it) }
     SwitchLine("Rounded panel", null, LookSettings.roundedPanel(ctx)) { LookSettings.setBool(ctx, LookSettings.KEY_PANEL, it) }
-    SwitchLine("Rounded extra keys", null, LookSettings.roundedKeys(ctx)) { LookSettings.setBool(ctx, LookSettings.KEY_KEYS, it) }
     SwitchLine("Session tab chips", null, LookSettings.tabChips(ctx)) { LookSettings.setBool(ctx, LookSettings.KEY_TABS, it) }
 }
 
@@ -203,7 +218,7 @@ private fun ChatSection() {
         "New chat: chat button or long-press + in the toolbar",
         style = MaterialTheme.typography.bodyMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+        modifier = Modifier.padding(horizontal = LocalRowInset.current, vertical = 12.dp),
     )
     Box(Modifier.width(1.dp))
 }

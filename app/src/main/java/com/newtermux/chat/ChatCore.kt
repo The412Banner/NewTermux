@@ -674,7 +674,7 @@ class ChatSession(val id: String, val dir: File, private val app: Context) {
             if (ok) running = true
             else {
                 busy = false
-                items.add(NoteItem("n${counter++}", "Could not start Claude. Check the Claude command in Settings › New look.", true))
+                items.add(NoteItem("n${counter++}", "Could not start Claude. Check the Claude command in Settings › Shell cards & Claude chat.", true))
             }
         }
     }

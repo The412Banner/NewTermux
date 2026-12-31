@@ -77,6 +77,7 @@ import com.newtermux.features.NewTermuxColorTheme
 import com.newtermux.features.NewTermuxSettings
 import com.newtermux.features.ExtraKeysThemeColors
 import com.newtermux.features.NewTermuxTheme
+import com.newtermux.look.TerminalLookSettings
 
 /**
  * Terminal theme + accent color picker. Compose migration (Phase 4).
@@ -238,6 +239,11 @@ private fun ThemePickerScreen(onBack: () -> Unit) {
                     Switch(checked = keysFollow, onCheckedChange = null)
                 }
             }
+
+            item(span = { GridItemSpan(maxLineSpan) }) { SectionHeader("Terminal Look") }
+
+            // Font, spacing, cursor and the rounded panel, keys and tabs. Same inset as the rows above.
+            item(span = { GridItemSpan(maxLineSpan) }) { TerminalLookSettings(inset = 4.dp) }
 
             item(span = { GridItemSpan(maxLineSpan) }) { SectionHeader("Accent Color") }
 
