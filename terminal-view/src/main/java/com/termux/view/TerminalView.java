@@ -305,6 +305,8 @@ public final class TerminalView extends View {
      */
     public boolean attachSession(TerminalSession session) {
         if (session == mTermSession) return false;
+        // A selection belongs to the tab it was made in.
+        stopTextSelectionMode();
         mTopRow = 0;
 
         mTermSession = session;
@@ -1076,7 +1078,7 @@ public final class TerminalView extends View {
     }
 
     public int getCursorY(float y) {
-        return (int) (((y - 40) / mRenderer.mFontLineSpacing) + mTopRow);
+        return (int) Math.floor((y / mRenderer.mFontLineSpacing) + mTopRow);
     }
 
     public int getPointX(int cx) {

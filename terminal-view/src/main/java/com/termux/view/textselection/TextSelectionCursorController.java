@@ -261,7 +261,8 @@ public class TextSelectionCursorController implements CursorController {
             mSelX1 = getValidCurX(screen, mSelY1, mSelX1);
 
         } else {
-            mSelX2 = terminalView.getCursorX(x);
+            // The end handle sits after the last selected cell.
+            mSelX2 = terminalView.getCursorX(x) - 1;
             mSelY2 = terminalView.getCursorY(y);
             if (mSelX2 < 0) {
                 mSelX2 = 0;
