@@ -806,6 +806,13 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
         getDrawer().setDrawerLockMode(
             inDrawer ? DrawerLayout.LOCK_MODE_UNLOCKED : DrawerLayout.LOCK_MODE_LOCKED_CLOSED,
             Gravity.END);
+        if (!inDrawer) {
+            // Remove the right drawer, so a swipe from the right edge cannot open it empty. Locking
+            // it is not enough: copyModeChanged() unlocks both edges when a text selection ends,
+            // and DrawerLayout restores its saved lock modes after onCreate() on recreate().
+            View rightDrawer = findViewById(R.id.right_drawer);
+            if (rightDrawer != null) getDrawer().removeView(rightDrawer);
+        }
 
         if (inDrawer) {
             // Route extra keys into the right drawer instead of the bottom ViewPager
